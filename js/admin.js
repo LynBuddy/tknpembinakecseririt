@@ -22,6 +22,7 @@ const state = {
 };
 
 let toastTimer = null;
+let listenersStarted = false;
 
 function refreshIcons() {
   if (window.lucide && typeof window.lucide.createIcons === "function") {
@@ -29,10 +30,28 @@ function refreshIcons() {
   }
 }
 
+function withTimeout(promise, ms = 12000, label = "Operasi") {
+  let timerId = null;
+  const timeoutPromise = new Promise((_, reject) => {
+    timerId = setTimeout(() => {
+      const err = new Error(`${label} melebihi batas waktu (${Math.round(ms / 1000)} detik). Periksa koneksi internet atau Firestore Rules.`);
+      err.code = "deadline-exceeded";
+      reject(err);
+    }, ms);
+  });
+
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    clearTimeout(timerId);
+  });
+}
+
 function closeCrudModal() {
   const modal = document.getElementById("crud-modal");
   const form = document.getElementById("crud-form");
-  if (form) form.onsubmit = null;
+  if (form) {
+    form.onsubmit = null;
+    form.innerHTML = "";
+  }
   if (modal) modal.classList.add("hidden");
 }
 
@@ -53,7 +72,7 @@ function showToast(title, message, type = "success") {
   refreshIcons();
 
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toast.classList.add("hidden"), 4500);
+  toastTimer = setTimeout(() => toast.classList.add("hidden"), 5000);
 }
 
 document.getElementById("toast-close-btn")?.addEventListener("click", () => {
@@ -70,10 +89,15 @@ async function uploadToCloudinary(file) {
   fd.append("file", file);
   fd.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
 
-  const res = await fetch(`https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/${resourceType}/upload`, {
-    method: "POST",
-    body: fd
-  });
+  const res = await withTimeout(
+    fetch(`https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/${resourceType}/upload`, {
+      method: "POST",
+      body: fd
+    }),
+    25000,
+    "Unggah Cloudinary"
+  );
+
   const data = await res.json();
   if (!res.ok || !data.secure_url) {
     throw new Error(data.error?.message || "Gagal mengunggah file ke Cloudinary.");
@@ -121,17 +145,25 @@ function renderEditor() {
     onDelete: async (col, id) => {
       try {
         if (col === "hero") {
-          await setDoc(doc(db, "settings", "profil"), { heroImage: "", updatedAt: serverTimestamp() }, { merge: true });
+          await withTimeout(
+            setDoc(doc(db, "settings", "profil"), { heroImage: "", updatedAt: serverTimestamp() }, { merge: true }),
+            12000,
+            "Hapus foto beranda"
+          );
           showToast("Berhasil Dihapus", "Foto beranda dikembalikan ke default.");
           return;
         }
         if (col === "video") {
-          await setDoc(doc(db, "settings", "profil"), { videoSekolah: "", updatedAt: serverTimestamp() }, { merge: true });
+          await withTimeout(
+            setDoc(doc(db, "settings", "profil"), { videoSekolah: "", updatedAt: serverTimestamp() }, { merge: true }),
+            12000,
+            "Hapus video"
+          );
           showToast("Berhasil Dihapus", "Video profil sekolah dihapus.");
           return;
         }
         if (!confirm("Hapus data ini secara permanen?")) return;
-        await deleteDoc(doc(db, col, id));
+        await withTimeout(deleteDoc(doc(db, col, id)), 12000, "Hapus data");
         showToast("Berhasil Dihapus", "Data berhasil dihapus dari halaman publik.");
       } catch (err) {
         showToast("Gagal Hapus", `${err.code || ""} ${err.message}`, "error");
@@ -143,14 +175,20 @@ function renderEditor() {
 }
 
 function bindFileUpload(fileId, urlId) {
-  document.getElementById(fileId)?.addEventListener("change", async (e) => {
+  const input = document.getElementById(fileId);
+  if (!input) return;
+  input.addEventListener("change", async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const form = input.closest("form");
+    setSubmitting(form, true, "Mengunggah...");
     try {
       const up = await uploadToCloudinary(file);
       if (up) document.getElementById(urlId).value = up.url;
     } catch (err) {
       showToast("Gagal Unggah", err.message, "error");
+    } finally {
+      setSubmitting(form, false);
     }
   });
 }
@@ -175,12 +213,20 @@ function openModal(col, id) {
     bindFileUpload("modal-file", "modal-url");
     form.onsubmit = async (e) => {
       e.preventDefault();
+      if (!auth.currentUser) {
+        showToast("Sesi Habis", "Silakan login ulang di panel admin.", "error");
+        return;
+      }
       setSubmitting(form, true);
       try {
-        await setDoc(doc(db, "settings", "profil"), {
-          heroImage: document.getElementById("modal-url").value.trim(),
-          updatedAt: serverTimestamp()
-        }, { merge: true });
+        await withTimeout(
+          setDoc(doc(db, "settings", "profil"), {
+            heroImage: document.getElementById("modal-url").value.trim(),
+            updatedAt: serverTimestamp()
+          }, { merge: true }),
+          12000,
+          "Simpan foto beranda"
+        );
         closeCrudModal();
         showToast("Berhasil Disimpan", "Foto beranda sudah diperbarui.");
       } catch (err) {
@@ -204,12 +250,20 @@ function openModal(col, id) {
     bindFileUpload("modal-file", "modal-url");
     form.onsubmit = async (e) => {
       e.preventDefault();
+      if (!auth.currentUser) {
+        showToast("Sesi Habis", "Silakan login ulang di panel admin.", "error");
+        return;
+      }
       setSubmitting(form, true);
       try {
-        await setDoc(doc(db, "settings", "profil"), {
-          videoSekolah: document.getElementById("modal-url").value.trim(),
-          updatedAt: serverTimestamp()
-        }, { merge: true });
+        await withTimeout(
+          setDoc(doc(db, "settings", "profil"), {
+            videoSekolah: document.getElementById("modal-url").value.trim(),
+            updatedAt: serverTimestamp()
+          }, { merge: true }),
+          12000,
+          "Simpan video sekolah"
+        );
         closeCrudModal();
         showToast("Berhasil Disimpan", "Video profil sekolah sudah diperbarui.");
       } catch (err) {
@@ -244,22 +298,30 @@ function openModal(col, id) {
     bindFileUpload("modal-file", "modal-url");
     form.onsubmit = async (e) => {
       e.preventDefault();
+      if (!auth.currentUser) {
+        showToast("Sesi Habis", "Silakan login ulang di panel admin.", "error");
+        return;
+      }
       setSubmitting(form, true);
       const fd = new FormData(form);
       try {
-        await setDoc(doc(db, "settings", "profil"), {
-          namaSekolah: String(fd.get("namaSekolah") || "").trim() || DEFAULT_PROFIL.namaSekolah,
-          npsn: String(fd.get("npsn") || "").trim(),
-          akreditasi: String(fd.get("akreditasi") || "").trim(),
-          jamOperasional: String(fd.get("jamOperasional") || "").trim(),
-          alamat: String(fd.get("alamat") || "").trim(),
-          namaKepsek: String(fd.get("namaKepsek") || "").trim(),
-          fotoKepsek: String(fd.get("fotoKepsek") || "").trim(),
-          sambutanKepsek: String(fd.get("sambutanKepsek") || "").trim(),
-          visi: String(fd.get("visi") || "").trim(),
-          sejarah: String(fd.get("sejarah") || "").trim(),
-          updatedAt: serverTimestamp()
-        }, { merge: true });
+        await withTimeout(
+          setDoc(doc(db, "settings", "profil"), {
+            namaSekolah: String(fd.get("namaSekolah") || "").trim() || DEFAULT_PROFIL.namaSekolah,
+            npsn: String(fd.get("npsn") || "").trim(),
+            akreditasi: String(fd.get("akreditasi") || "").trim(),
+            jamOperasional: String(fd.get("jamOperasional") || "").trim(),
+            alamat: String(fd.get("alamat") || "").trim(),
+            namaKepsek: String(fd.get("namaKepsek") || "").trim(),
+            fotoKepsek: String(fd.get("fotoKepsek") || "").trim(),
+            sambutanKepsek: String(fd.get("sambutanKepsek") || "").trim(),
+            visi: String(fd.get("visi") || "").trim(),
+            sejarah: String(fd.get("sejarah") || "").trim(),
+            updatedAt: serverTimestamp()
+          }, { merge: true }),
+          12000,
+          "Simpan profil sekolah"
+        );
         closeCrudModal();
         showToast("Berhasil Disimpan", "Profil sekolah sudah diperbarui.");
       } catch (err) {
@@ -282,15 +344,23 @@ function openModal(col, id) {
     `;
     form.onsubmit = async (e) => {
       e.preventDefault();
+      if (!auth.currentUser) {
+        showToast("Sesi Habis", "Silakan login ulang di panel admin.", "error");
+        return;
+      }
       setSubmitting(form, true);
       const fd = new FormData(form);
       try {
-        await setDoc(doc(db, "rombel", id), {
-          nama: String(fd.get("nama") || "").trim(),
-          usia: String(fd.get("usia") || "").trim(),
-          deskripsi: String(fd.get("deskripsi") || "").trim(),
-          updatedAt: serverTimestamp()
-        }, { merge: true });
+        await withTimeout(
+          setDoc(doc(db, "rombel", id), {
+            nama: String(fd.get("nama") || "").trim(),
+            usia: String(fd.get("usia") || "").trim(),
+            deskripsi: String(fd.get("deskripsi") || "").trim(),
+            updatedAt: serverTimestamp()
+          }, { merge: true }),
+          12000,
+          "Simpan rombel"
+        );
         closeCrudModal();
         showToast("Berhasil Disimpan", "Data rombel sudah diperbarui.");
       } catch (err) {
@@ -330,6 +400,10 @@ function openModal(col, id) {
     bindFileUpload("modal-file", "modal-url");
     form.onsubmit = async (e) => {
       e.preventDefault();
+      if (!auth.currentUser) {
+        showToast("Sesi Habis", "Silakan login ulang di panel admin.", "error");
+        return;
+      }
       setSubmitting(form, true);
       const fd = new FormData(form);
       const titleVal = String(fd.get("titleField") || "").trim();
@@ -370,12 +444,12 @@ function openModal(col, id) {
 
       try {
         if (id) {
-          await updateDoc(doc(db, col, id), payload);
+          await withTimeout(updateDoc(doc(db, col, id), payload), 12000, "Perbarui data");
           closeCrudModal();
           showToast("Berhasil Disimpan", "Perubahan sudah tampil di halaman publik.");
         } else {
           payload.createdAt = serverTimestamp();
-          await addDoc(collection(db, col), payload);
+          await withTimeout(addDoc(collection(db, col), payload), 12000, "Simpan data baru");
           closeCrudModal();
           showToast("Berhasil Disimpan", "Data baru sudah dipublikasikan.");
         }
@@ -393,6 +467,9 @@ function openModal(col, id) {
 }
 
 function startListeners() {
+  if (listenersStarted) return;
+  listenersStarted = true;
+
   const listen = (colName, key) => {
     const colRef = collection(db, colName);
     onSnapshot(query(colRef, orderBy("createdAt", "desc")), (snap) => {
@@ -452,7 +529,11 @@ document.getElementById("login-form")?.addEventListener("submit", async (e) => {
   const errEl = document.getElementById("login-error");
   errEl.classList.add("hidden");
   try {
-    await signInWithEmailAndPassword(auth, document.getElementById("login-email").value.trim(), document.getElementById("login-password").value);
+    await withTimeout(
+      signInWithEmailAndPassword(auth, document.getElementById("login-email").value.trim(), document.getElementById("login-password").value),
+      12000,
+      "Login"
+    );
     showToast("Login Berhasil", "Mode edit visual aktif.");
   } catch (err) {
     errEl.textContent = `Login gagal: ${err.message}`;
