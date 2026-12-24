@@ -21,7 +21,6 @@ const state = {
   galeri: []
 };
 
-let editCtx = { col: null, id: null };
 let toastTimer = null;
 
 function refreshIcons() {
@@ -99,8 +98,7 @@ function renderEditor() {
   bindMenuDots(app, {
     onAdd: (col) => openModal(col, null),
     onEdit: (col, id) => {
-      if (col === "hero" || col === "settings") return openModal(col, "profil");
-      if (col === "rombel") return openModal("rombel", id);
+      if (col === "hero" || col === "video" || col === "settings") return openModal(col, "profil");
       return openModal(col, id);
     },
     onDelete: async (col, id) => {
@@ -108,6 +106,11 @@ function renderEditor() {
         if (col === "hero") {
           await setDoc(doc(db, "settings", "profil"), { heroImage: "", updatedAt: serverTimestamp() }, { merge: true });
           showToast("Foto Beranda Dihapus", "Banner beranda dikembalikan ke default.");
+          return;
+        }
+        if (col === "video") {
+          await setDoc(doc(db, "settings", "profil"), { videoSekolah: "", updatedAt: serverTimestamp() }, { merge: true });
+          showToast("Video Dihapus", "Video profil sekolah dihapus.");
           return;
         }
         if (!confirm("Hapus data ini secara permanen?")) return;
@@ -122,8 +125,20 @@ function renderEditor() {
   refreshIcons();
 }
 
+function bindFileUpload(fileId, urlId) {
+  document.getElementById(fileId)?.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const up = await uploadToCloudinary(file);
+      if (up) document.getElementById(urlId).value = up.url;
+    } catch (err) {
+      showToast("Gagal Unggah", err.message, "error");
+    }
+  });
+}
+
 function openModal(col, id) {
-  editCtx = { col, id };
   const modal = document.getElementById("crud-modal");
   const titleEl = document.getElementById("crud-modal-title");
   const form = document.getElementById("crud-form");
@@ -154,17 +169,50 @@ function openModal(col, id) {
         showToast("Gagal Simpan", `${err.code || ""} ${err.message}`, "error");
       }
     };
+  } else if (col === "video") {
+    titleEl.textContent = "Edit / Unggah Video Profil Sekolah";
+    form.innerHTML = `
+      <label class="block text-xs font-bold text-slate-600">Unggah File Video (MP4 / MOV)</label>
+      <input type="file" id="modal-file" accept="video/*" class="text-xs" />
+      <label class="block text-xs font-bold text-slate-600 pt-1">Atau Tempel URL Video / YouTube</label>
+      <input id="modal-url" name="videoSekolah" value="${escapeHtml(state.profil.videoSekolah || "")}" placeholder="https://youtu.be/... atau https://res.cloudinary.com/..." class="w-full px-3 py-2 rounded-xl border text-xs" />
+      <div class="flex justify-end gap-2 pt-2">
+        <button type="button" id="modal-cancel" class="px-4 py-2 rounded-xl bg-slate-100 text-xs font-bold">Batal</button>
+        <button type="submit" class="px-5 py-2 rounded-xl bg-sky-600 text-white text-xs font-bold">Simpan Video</button>
+      </div>
+    `;
+    bindFileUpload("modal-file", "modal-url");
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        await setDoc(doc(db, "settings", "profil"), {
+          videoSekolah: document.getElementById("modal-url").value.trim(),
+          updatedAt: serverTimestamp()
+        }, { merge: true });
+        modal.classList.add("hidden");
+        showToast("Video Tersimpan", "Video profil sekolah langsung tampil di Beranda.");
+      } catch (err) {
+        showToast("Gagal Simpan", `${err.code || ""} ${err.message}`, "error");
+      }
+    };
   } else if (col === "settings") {
     const p = state.profil;
-    titleEl.textContent = "Edit Profil & Kepala Sekolah";
+    titleEl.textContent = "Edit Profil Sekolah & Kepala Sekolah";
     form.innerHTML = `
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <input name="namaSekolah" value="${escapeHtml(p.namaSekolah || "")}" placeholder="Nama Sekolah" class="w-full px-3 py-2 rounded-xl border text-sm" />
+        <input name="npsn" value="${escapeHtml(p.npsn || "")}" placeholder="NPSN" class="w-full px-3 py-2 rounded-xl border text-sm" />
+        <input name="akreditasi" value="${escapeHtml(p.akreditasi || "")}" placeholder="Akreditasi" class="w-full px-3 py-2 rounded-xl border text-sm" />
+        <input name="jamOperasional" value="${escapeHtml(p.jamOperasional || "")}" placeholder="Jam Operasional" class="w-full px-3 py-2 rounded-xl border text-sm" />
+      </div>
+      <input name="alamat" value="${escapeHtml(p.alamat || "")}" placeholder="Alamat Lengkap" class="w-full px-3 py-2 rounded-xl border text-sm" />
       <input name="namaKepsek" value="${escapeHtml(p.namaKepsek || "")}" placeholder="Nama Kepala Sekolah" class="w-full px-3 py-2 rounded-xl border text-sm" />
       <label class="block text-xs font-bold text-slate-600">Foto Kepala Sekolah</label>
       <input type="file" id="modal-file" accept="image/*" class="text-xs" />
       <input id="modal-url" name="fotoKepsek" value="${escapeHtml(p.fotoKepsek || "")}" placeholder="URL Foto Kepsek" class="w-full px-3 py-2 rounded-xl border text-xs" />
-      <textarea name="sambutanKepsek" rows="3" placeholder="Sambutan" class="w-full px-3 py-2 rounded-xl border text-sm">${escapeHtml(p.sambutanKepsek || "")}</textarea>
-      <textarea name="visi" rows="2" placeholder="Visi" class="w-full px-3 py-2 rounded-xl border text-sm">${escapeHtml(p.visi || "")}</textarea>
-      <textarea name="sejarah" rows="3" placeholder="Sejarah" class="w-full px-3 py-2 rounded-xl border text-sm">${escapeHtml(p.sejarah || "")}</textarea>
+      <textarea name="sambutanKepsek" rows="3" placeholder="Sambutan Kepala Sekolah" class="w-full px-3 py-2 rounded-xl border text-sm">${escapeHtml(p.sambutanKepsek || "")}</textarea>
+      <textarea name="visi" rows="2" placeholder="Visi Sekolah" class="w-full px-3 py-2 rounded-xl border text-sm">${escapeHtml(p.visi || "")}</textarea>
+      <textarea name="sejarah" rows="3" placeholder="Sejarah Singkat" class="w-full px-3 py-2 rounded-xl border text-sm">${escapeHtml(p.sejarah || "")}</textarea>
       <div class="flex justify-end gap-2 pt-2">
         <button type="button" id="modal-cancel" class="px-4 py-2 rounded-xl bg-slate-100 text-xs font-bold">Batal</button>
         <button type="submit" class="px-5 py-2 rounded-xl bg-sky-600 text-white text-xs font-bold">Simpan</button>
@@ -176,6 +224,11 @@ function openModal(col, id) {
       const fd = new FormData(form);
       try {
         await setDoc(doc(db, "settings", "profil"), {
+          namaSekolah: String(fd.get("namaSekolah") || "").trim() || DEFAULT_PROFIL.namaSekolah,
+          npsn: String(fd.get("npsn") || "").trim(),
+          akreditasi: String(fd.get("akreditasi") || "").trim(),
+          jamOperasional: String(fd.get("jamOperasional") || "").trim(),
+          alamat: String(fd.get("alamat") || "").trim(),
           namaKepsek: String(fd.get("namaKepsek") || "").trim(),
           fotoKepsek: String(fd.get("fotoKepsek") || "").trim(),
           sambutanKepsek: String(fd.get("sambutanKepsek") || "").trim(),
@@ -224,9 +277,19 @@ function openModal(col, id) {
     titleEl.textContent = id ? `Edit ${col}` : `Tambah ${col}`;
     form.innerHTML = `
       <input name="titleField" required value="${escapeHtml(record.nama || record.judul || "")}" placeholder="${isGtk ? "Nama Lengkap" : "Judul"}" class="w-full px-3 py-2 rounded-xl border text-sm" />
-      <input name="catField" value="${escapeHtml(record.jabatan || record.kategori || "")}" placeholder="${isGtk ? "Jabatan" : "Kategori"}" class="w-full px-3 py-2 rounded-xl border text-sm" />
-      <input name="metaField" value="${escapeHtml(isGtk ? (record.urutan ?? 1) : (record.tanggal || new Date().toLocaleDateString("id-ID")))}" placeholder="${isGtk ? "Urutan" : "Tanggal"}" class="w-full px-3 py-2 rounded-xl border text-sm" />
-      ${!isGtk ? `<textarea name="bodyField" rows="3" placeholder="Isi / Deskripsi" class="w-full px-3 py-2 rounded-xl border text-sm">${escapeHtml(record.isi || record.deskripsi || "")}</textarea>` : ""}
+      <input name="catField" value="${escapeHtml(record.jabatan || record.kategori || "")}" placeholder="${isGtk ? "Jabatan (mis. Guru Kelas B1)" : "Kategori"}" class="w-full px-3 py-2 rounded-xl border text-sm" />
+      ${isGtk
+        ? `
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <input name="pendidikanField" value="${escapeHtml(record.pendidikan || "")}" placeholder="Pendidikan Terakhir (mis. S1 PG-PAUD)" class="w-full px-3 py-2 rounded-xl border text-sm" />
+            <input name="metaField" value="${escapeHtml(record.urutan ?? 1)}" placeholder="Urutan Tampil" class="w-full px-3 py-2 rounded-xl border text-sm" />
+          </div>
+        `
+        : `
+          <input name="metaField" value="${escapeHtml(record.tanggal || new Date().toLocaleDateString("id-ID"))}" placeholder="Tanggal" class="w-full px-3 py-2 rounded-xl border text-sm" />
+          <textarea name="bodyField" rows="3" placeholder="Isi / Deskripsi" class="w-full px-3 py-2 rounded-xl border text-sm">${escapeHtml(record.isi || record.deskripsi || "")}</textarea>
+        `
+      }
       <label class="block text-xs font-bold text-slate-600">Unggah Foto / Video / PDF</label>
       <input type="file" id="modal-file" accept="image/*,video/*,application/pdf" class="text-xs" />
       <input id="modal-url" name="mediaUrl" value="${escapeHtml(currentUrl)}" placeholder="https://..." class="w-full px-3 py-2 rounded-xl border text-xs" />
@@ -241,6 +304,7 @@ function openModal(col, id) {
       const fd = new FormData(form);
       const titleVal = String(fd.get("titleField") || "").trim();
       const catVal = String(fd.get("catField") || "").trim();
+      const eduVal = String(fd.get("pendidikanField") || "").trim();
       const metaVal = String(fd.get("metaField") || "").trim();
       const bodyVal = String(fd.get("bodyField") || "").trim();
       const urlVal = String(fd.get("mediaUrl") || "").trim();
@@ -249,6 +313,7 @@ function openModal(col, id) {
       if (isGtk) {
         payload.nama = titleVal;
         payload.jabatan = catVal || "Tenaga Pendidik";
+        payload.pendidikan = eduVal || "-";
         payload.urutan = Number(metaVal) || 1;
         payload.foto = urlVal;
       } else if (col === "fasilitas" || col === "program") {
@@ -292,19 +357,6 @@ function openModal(col, id) {
   document.getElementById("modal-cancel")?.addEventListener("click", () => modal.classList.add("hidden"));
   modal.classList.remove("hidden");
   refreshIcons();
-}
-
-function bindFileUpload(fileId, urlId) {
-  document.getElementById(fileId)?.addEventListener("change", async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const up = await uploadToCloudinary(file);
-      if (up) document.getElementById(urlId).value = up.url;
-    } catch (err) {
-      showToast("Gagal Unggah", err.message, "error");
-    }
-  });
 }
 
 function startListeners() {
