@@ -1,0 +1,70 @@
+@import url('https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
+
+:root {
+  --primary-blue: #0284c7;
+  --soft-blue: #e0f2fe;
+  --mint-green: #10b981;
+  --soft-mint: #d1fae5;
+  --lilac-accent: #8b5cf6;
+  --soft-lilac: #ede9fe;
+  --pearl-bg: #f8fafc;
+}
+
+body {
+  font-family: 'Plus Jakarta Sans', sans-serif;
+  background-color: var(--pearl-bg);
+  color: #1e293b;
+  overflow-x: hidden;
+}
+
+h1, h2, h3, h4, .font-display {
+  font-family: 'Nunito', sans-serif;
+}
+
+/* Efek Kartu Ramah Anak */
+.kids-card {
+  background: #ffffff;
+  border-radius: 1.5rem;
+  border: 2px solid #f1f5f9;
+  box-shadow: 0 10px 25px -5px rgba(2, 132, 199, 0.06);
+  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.kids-card:hover {
+  transform: translateY(-4px);
+  border-color: #bae6fd;
+  box-shadow: 0 16px 32px -8px rgba(2, 132, 199, 0.12);
+}
+
+/* Navigasi Aktif */
+.nav-link.active {
+  background-color: #e0f2fe;
+  color: #0369a1;
+  font-weight: 700;
+}
+
+/* Animasi Transisi Halaman */
+.page-section {
+  animation: fadeIn 0.35s ease-out;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #f1f5f9;
+}
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
