@@ -24,7 +24,7 @@
   <!-- Header & Navigasi Utama -->
   <header class="bg-white/95 backdrop-blur-md sticky top-0 z-40 border-b border-slate-100 shadow-sm">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-      <div class="flex justify-between items-center h-20">
+      <div class="flex justify-between items-center h-20 gap-4">
         <!-- Logo & Identitas Satuan Pendidikan -->
         <a href="#beranda" data-nav="beranda" onclick="navigateTo('beranda')" class="flex items-center gap-3 group shrink-0">
           <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-sky-500 to-emerald-500 flex items-center justify-center text-white shadow-md group-hover:scale-105 transition">
@@ -36,8 +36,11 @@
           </div>
         </a>
 
-        <!-- Desktop Menu -->
-        <nav aria-label="Navigasi Utama" class="hidden xl:flex items-center gap-1 text-sm font-medium text-slate-600">
+        <!-- Slot Navigasi Dinamis (site-view.js) -->
+        <div id="site-nav" class="hidden xl:flex items-center"></div>
+
+        <!-- Desktop Menu (Fallback / Referensi) -->
+        <nav aria-label="Navigasi Utama" class="hidden items-center gap-1 text-sm font-medium text-slate-600">
           <a href="#beranda" data-nav="beranda" onclick="navigateTo('beranda')" class="nav-link active px-3 py-2 rounded-xl hover:bg-sky-50 transition whitespace-nowrap">Beranda</a>
           <a href="#profil" data-nav="profil" onclick="navigateTo('profil')" class="nav-link px-3 py-2 rounded-xl hover:bg-sky-50 transition whitespace-nowrap">Profil Sekolah</a>
           <a href="#gtk" data-nav="gtk" onclick="navigateTo('gtk')" class="nav-link px-3 py-2 rounded-xl hover:bg-sky-50 transition whitespace-nowrap">Guru &amp; GTK</a>
@@ -71,7 +74,7 @@
   </header>
 
   <!-- Konten Utama Dinamis -->
-  <main id="app-content" class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+  <main id="app" class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
     <div class="flex flex-col items-center justify-center py-24 text-slate-400">
       <div class="w-12 h-12 border-4 border-sky-200 border-t-sky-600 rounded-full animate-spin mb-4"></div>
       <p class="font-medium">Memuat informasi TK Negeri Pembina Kecamatan Seririt...</p>
