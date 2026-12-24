@@ -2,6 +2,8 @@ import { db } from "./firebase-config.js";
 import {
   collection,
   doc,
+  getDoc,
+  getDocs,
   onSnapshot,
   query,
   orderBy
@@ -64,6 +66,48 @@ function renderPage() {
   refreshIcons();
 }
 
+async function syncOnceFromServer() {
+  try {
+    const profilSnap = await getDoc(doc(db, "settings", "profil"));
+    if (profilSnap.exists()) {
+      state.profil = { ...DEFAULT_PROFIL, ...profilSnap.data() };
+    }
+
+    const [gtkSnap, rombelSnap, fasSnap, progSnap, pengSnap, berSnap, galSnap] = await Promise.all([
+      getDocs(collection(db, "gtk")),
+      getDocs(collection(db, "rombel")),
+      getDocs(collection(db, "fasilitas")),
+      getDocs(collection(db, "program")),
+      getDocs(collection(db, "pengumuman")),
+      getDocs(collection(db, "berita")),
+      getDocs(collection(db, "galeri"))
+    ]);
+
+    state.gtk = gtkSnap.docs.map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (Number(a.urutan ?? 999) - Number(b.urutan ?? 999)));
+
+    const mergedRombel = { ...DEFAULT_ROMBEL };
+    rombelSnap.forEach((d) => { mergedRombel[d.id] = { ...(mergedRombel[d.id] || {}), ...d.data() }; });
+    state.rombel = mergedRombel;
+
+    state.fasilitas = fasSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    state.program = progSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    state.pengumuman = pengSnap.docs.map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+    state.berita = berSnap.docs.map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+    state.galeri = galSnap.docs.map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+
+    state.loading = false;
+    renderPage();
+  } catch (err) {
+    console.warn("[Sync] Gagal sinkronisasi awal:", err?.message || err);
+    state.loading = false;
+    renderPage();
+  }
+}
+
 function listenOrdered(colName, key) {
   const colRef = collection(db, colName);
   const applyRows = (rows) => {
@@ -86,6 +130,7 @@ function listenOrdered(colName, key) {
 }
 
 renderPage();
+syncOnceFromServer();
 
 onSnapshot(doc(db, "settings", "profil"), (snap) => {
   if (snap.exists()) state.profil = { ...DEFAULT_PROFIL, ...snap.data() };
@@ -122,6 +167,12 @@ onSnapshot(collection(db, "program"), (snap) => {
 listenOrdered("pengumuman", "pengumuman");
 listenOrdered("berita", "berita");
 listenOrdered("galeri", "galeri");
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") {
+    syncOnceFromServer();
+  }
+});
 
 setTimeout(() => {
   if (state.loading) {
