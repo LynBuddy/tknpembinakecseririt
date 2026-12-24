@@ -1,593 +1,535 @@
 import { db, auth, CLOUDINARY_CLOUD_NAME, CLOUDINARY_UPLOAD_PRESET } from "./firebase-config.js";
 import {
   signInWithEmailAndPassword,
-  onAuthStateChanged,
-  signOut
+  signOut,
+  onAuthStateChanged
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   collection,
-  addDoc,
-  setDoc,
   doc,
+  addDoc,
+  updateDoc,
+  setDoc,
   deleteDoc,
-  onSnapshot,
+  getDocs,
   query,
   orderBy,
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
-let activeTab = "berita";
-let selectedFile = null;
-let cachedLists = {
-  berita: [],
-  pengumuman: [],
-  galeri: [],
-  gtk: [],
-  rombel: {}
+const adminState = {
+  activeTab: "pengumuman",
+  editingId: null,
+  cache: {
+    pengumuman: [],
+    berita: [],
+    galeri: [],
+    gtk: [],
+    fasilitas: [],
+    program: [],
+    rombel: [],
+    profil: null
+  }
 };
 
-// Pantau Status Login
-onAuthStateChanged(auth, (user) => {
-  if (user) {
-    document.getElementById("login-screen").classList.add("hidden");
-    document.getElementById("admin-dashboard").classList.remove("hidden");
-    listenAdminData();
-    renderAdminWorkspace();
-  } else {
-    document.getElementById("login-screen").classList.remove("hidden");
-    document.getElementById("admin-dashboard").classList.add("hidden");
+function refreshIcons() {
+  if (window.lucide && typeof window.lucide.createIcons === "function") {
+    window.lucide.createIcons();
   }
-  lucide.createIcons();
+}
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+// Pop-up Notifikasi Admin
+let toastTimer = null;
+function showToast(title, message, type = "success") {
+  const toast = document.getElementById("admin-toast");
+  const titleEl = document.getElementById("toast-title");
+  const msgEl = document.getElementById("toast-message");
+  const wrap = document.getElementById("toast-icon-wrap");
+  if (!toast || !titleEl || !msgEl || !wrap) return;
+
+  titleEl.textContent = title;
+  msgEl.textContent = message;
+  wrap.className = type === "error"
+    ? "w-9 h-9 rounded-xl bg-rose-500/20 text-rose-400 flex items-center justify-center shrink-0"
+    : "w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0";
+  wrap.innerHTML = `<i data-lucide="${type === "error" ? "alert-circle" : "check-circle-2"}" class="w-5 h-5"></i>`;
+  toast.classList.remove("hidden");
+  refreshIcons();
+
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.add("hidden"), 4500);
+}
+
+document.getElementById("toast-close-btn")?.addEventListener("click", () => {
+  document.getElementById("admin-toast")?.classList.add("hidden");
 });
 
-// Proses Login
-document.getElementById("login-form").addEventListener("submit", async (e) => {
+// Upload file ke Cloudinary (foto, video, PDF)
+async function uploadToCloudinary(file) {
+  if (!file) return null;
+  if (!CLOUDINARY_CLOUD_NAME || !CLOUDINARY_UPLOAD_PRESET) {
+    throw new Error("Konfigurasi Cloudinary belum lengkap.");
+  }
+
+  const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+  const isVideo = file.type.startsWith("video/");
+  const resourceType = isPdf ? "raw" : isVideo ? "video" : "image";
+
+  const formData = new FormData();
+  formData.append("file", file);
+  formData.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
+
+  const endpoint = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/${resourceType}/upload`;
+  const res = await fetch(endpoint, { method: "POST", body: formData });
+  const data = await res.json();
+
+  if (!res.ok || !data.secure_url) {
+    throw new Error(data.error?.message || "Gagal mengunggah file ke Cloudinary.");
+  }
+
+  const fileType = isPdf ? "pdf" : isVideo ? "video" : "image";
+  showToast("Foto / File Berhasil Diunggah", `${file.name} tersimpan di Cloudinary.`, "success");
+  return { url: data.secure_url, fileType };
+}
+
+// Auth Listeners
+onAuthStateChanged(auth, async (user) => {
+  const loginView = document.getElementById("login-view");
+  const dashView = document.getElementById("dashboard-view");
+  const emailEl = document.getElementById("admin-user-email");
+
+  if (user) {
+    loginView?.classList.add("hidden");
+    dashView?.classList.remove("hidden");
+    if (emailEl) emailEl.textContent = user.email || "";
+    await loadAllData();
+    renderWorkspace();
+  } else {
+    dashView?.classList.add("hidden");
+    loginView?.classList.remove("hidden");
+  }
+  refreshIcons();
+});
+
+document.getElementById("login-form")?.addEventListener("submit", async (e) => {
   e.preventDefault();
-  const email = document.getElementById("login-email").value;
+  const email = document.getElementById("login-email").value.trim();
   const pass = document.getElementById("login-password").value;
   const errEl = document.getElementById("login-error");
   errEl.classList.add("hidden");
 
   try {
     await signInWithEmailAndPassword(auth, email, pass);
+    showToast("Login Berhasil", "Selamat datang di panel pengelola sekolah.");
   } catch (err) {
-    errEl.textContent = "Email atau kata sandi belum sesuai. Silakan periksa kembali.";
+    errEl.textContent = `Login gagal: ${err.message}`;
     errEl.classList.remove("hidden");
   }
 });
 
-document.getElementById("logout-btn").addEventListener("click", () => signOut(auth));
+document.getElementById("logout-btn")?.addEventListener("click", async () => {
+  await signOut(auth);
+});
 
-// Notifikasi Ramah Pengguna
-function showToast(msg) {
-  const box = document.getElementById("toast-box");
-  document.getElementById("toast-message").textContent = msg;
-  box.classList.remove("hidden");
-  lucide.createIcons();
-  setTimeout(() => box.classList.add("hidden"), 4000);
-}
-
-// Sinkronisasi Daftar Konten di Panel Admin
-function listenAdminData() {
-  onSnapshot(query(collection(db, "berita"), orderBy("createdAt", "desc")), (s) => {
-    cachedLists.berita = s.docs.map((d) => ({ id: d.id, ...d.data() }));
-    if (activeTab === "berita") renderAdminWorkspace();
+// Navigasi Tab Admin
+document.querySelectorAll(".admin-tab").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    adminState.activeTab = btn.dataset.tab;
+    document.querySelectorAll(".admin-tab").forEach((b) => {
+      const active = b.dataset.tab === adminState.activeTab;
+      b.classList.toggle("bg-sky-600", active && b.dataset.tab !== "preview");
+      b.classList.toggle("text-white", active && b.dataset.tab !== "preview");
+      b.classList.toggle("ring-2", active && b.dataset.tab === "preview");
+      b.classList.toggle("ring-emerald-500", active && b.dataset.tab === "preview");
+    });
+    renderWorkspace();
   });
-  onSnapshot(query(collection(db, "pengumuman"), orderBy("createdAt", "desc")), (s) => {
-    cachedLists.pengumuman = s.docs.map((d) => ({ id: d.id, ...d.data() }));
-    if (activeTab === "pengumuman") renderAdminWorkspace();
-  });
-  onSnapshot(query(collection(db, "galeri"), orderBy("createdAt", "desc")), (s) => {
-    cachedLists.galeri = s.docs.map((d) => ({ id: d.id, ...d.data() }));
-    if (activeTab === "galeri") renderAdminWorkspace();
-  });
-  onSnapshot(query(collection(db, "gtk"), orderBy("urutan", "asc")), (s) => {
-    cachedLists.gtk = s.docs.map((d) => ({ id: d.id, ...d.data() }));
-    if (activeTab === "gtk") renderAdminWorkspace();
-  });
-  onSnapshot(collection(db, "rombel"), (s) => {
-    s.forEach((d) => (cachedLists.rombel[d.id] = d.data()));
-    if (activeTab === "rombel") renderAdminWorkspace();
-  });
-}
+});
 
-window.switchAdminTab = function (tab) {
-  activeTab = tab;
-  selectedFile = null;
-  document.querySelectorAll(".admin-tab").forEach((btn) => {
-    const isActive = btn.dataset.tab === tab;
-    btn.classList.toggle("bg-sky-50", isActive);
-    btn.classList.toggle("text-sky-700", isActive);
-    btn.classList.toggle("text-slate-600", !isActive);
-  });
-  renderAdminWorkspace();
-};
-
-// Pembantu Unggah Foto, Video & PDF Gratis via Cloudinary
-async function uploadMediaFile(file, folder) {
-  if (!file) return { url: "", type: "" };
-
-  let type = "image";
-  if (file.type.includes("video")) type = "video";
-  else if (file.type.includes("pdf")) type = "pdf";
-
-  const formData = new FormData();
-  formData.append("file", file);
-  formData.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
-  formData.append("folder", folder);
-
-  const endpoint = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/auto/upload`;
-
-  const response = await fetch(endpoint, {
-    method: "POST",
-    body: formData
-  });
-
-  if (!response.ok) {
-    throw new Error("Gagal mengunggah file. Pastikan Cloud Name dan Upload Preset Unsigned sudah benar.");
-  }
-
-  const data = await response.json();
-  return { url: data.secure_url, type };
-}
-
-// Komponen Kotak Pilih / Seret File dengan Pratinjau
-function fileDropzoneHTML(label, accept = "image/*,video/*,.pdf") {
-  return `
-    <div class="space-y-2">
-      <label class="block text-sm font-bold text-slate-700">${label}</label>
-      <div id="dropzone-area" onclick="document.getElementById('file-input').click()"
-        class="border-2 border-dashed border-sky-300 bg-sky-50/50 hover:bg-sky-50 rounded-2xl p-6 text-center cursor-pointer transition">
-        <i data-lucide="upload-cloud" class="w-10 h-10 text-sky-600 mx-auto mb-2"></i>
-        <p class="text-sm font-bold text-slate-700">Klik untuk Pilih Foto / Video / File PDF dari Perangkat</p>
-        <p class="text-xs text-slate-500 mt-1">Atau seret dan lepaskan file ke dalam kotak biru ini</p>
-        <input type="file" id="file-input" accept="${accept}" class="hidden" />
-      </div>
-      <div id="file-preview-box" class="hidden p-4 rounded-2xl bg-white border border-slate-200"></div>
-    </div>
-  `;
-}
-
-function attachDropzoneEvents() {
-  const input = document.getElementById("file-input");
-  const area = document.getElementById("dropzone-area");
-  if (!input || !area) return;
-
-  const handleFile = (file) => {
-    if (!file) return;
-    selectedFile = file;
-    const preview = document.getElementById("file-preview-box");
-    preview.classList.remove("hidden");
-
-    const objectUrl = URL.createObjectURL(file);
-    if (file.type.includes("image")) {
-      preview.innerHTML = `<p class="text-xs font-bold text-emerald-600 mb-2">Pratinjau Foto Siap Tayang:</p><img src="${objectUrl}" class="max-h-56 rounded-xl mx-auto" />`;
-    } else if (file.type.includes("video")) {
-      preview.innerHTML = `<p class="text-xs font-bold text-emerald-600 mb-2">Pratinjau Video Siap Tayang:</p><video src="${objectUrl}" controls class="max-h-56 rounded-xl mx-auto"></video>`;
-    } else {
-      preview.innerHTML = `<p class="text-sm font-bold text-rose-700 flex items-center gap-2"><i data-lucide="file-text" class="w-5 h-5"></i> Dokumen PDF Terpilih: ${file.name}</p>`;
-    }
-    lucide.createIcons();
+// Muat seluruh koleksi
+async function loadAllData() {
+  const fetchCollection = async (colName, useOrder = false) => {
+    const ref = collection(db, colName);
+    const snap = await getDocs(useOrder ? query(ref, orderBy("createdAt", "desc")) : ref);
+    return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
   };
 
-  input.addEventListener("change", (e) => handleFile(e.target.files[0]));
-  area.addEventListener("dragover", (e) => {
-    e.preventDefault();
-    area.classList.add("bg-sky-100");
-  });
-  area.addEventListener("dragleave", () => area.classList.remove("bg-sky-100"));
-  area.addEventListener("drop", (e) => {
-    e.preventDefault();
-    area.classList.remove("bg-sky-100");
-    handleFile(e.dataTransfer.files[0]);
-  });
+  const [pengumuman, berita, galeri, gtk, fasilitas, program, rombel, settingsSnap] = await Promise.all([
+    fetchCollection("pengumuman", true).catch(() => fetchCollection("pengumuman", false)),
+    fetchCollection("berita", true).catch(() => fetchCollection("berita", false)),
+    fetchCollection("galeri", true).catch(() => fetchCollection("galeri", false)),
+    fetchCollection("gtk", false),
+    fetchCollection("fasilitas", false),
+    fetchCollection("program", false),
+    fetchCollection("rombel", false),
+    getDocs(collection(db, "settings"))
+  ]);
+
+  adminState.cache.pengumuman = pengumuman;
+  adminState.cache.berita = berita;
+  adminState.cache.galeri = galeri;
+  adminState.cache.gtk = gtk;
+  adminState.cache.fasilitas = fasilitas;
+  adminState.cache.program = program;
+  adminState.cache.rombel = rombel;
+  const profilDoc = settingsSnap.docs.find((d) => d.id === "profil");
+  adminState.cache.profil = profilDoc ? profilDoc.data() : null;
 }
 
-/* ==================== RENDER FORMULIR PENGELOLA ==================== */
-
-function renderAdminWorkspace() {
+function renderWorkspace() {
   const ws = document.getElementById("admin-workspace");
+  if (!ws) return;
 
-  if (activeTab === "berita") {
+  if (adminState.activeTab === "preview") {
     ws.innerHTML = `
-      <div class="space-y-8">
-        <div class="bg-white rounded-3xl p-6 sm:p-8 shadow-sm border border-slate-200 space-y-5">
-          <h2 class="text-2xl font-black text-slate-800 flex items-center gap-2">
-            <span class="p-2 rounded-xl bg-emerald-100 text-emerald-600"><i data-lucide="plus-circle" class="w-6 h-6"></i></span>
-            Tulis Berita Kegiatan Baru
-          </h2>
-          <form id="form-berita" class="space-y-4">
-            <div>
-              <label class="block text-sm font-bold text-slate-700 mb-1">Judul Berita Kegiatan</label>
-              <input type="text" id="berita-judul" required placeholder="Contoh: Keceriaan Anak-Anak Bermain Angklung Bali" class="w-full px-4 py-3 rounded-xl border border-slate-300" />
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label class="block text-sm font-bold text-slate-700 mb-1">Tanggal Kegiatan</label>
-                <input type="text" id="berita-tanggal" required value="24 Desember 2026" class="w-full px-4 py-3 rounded-xl border border-slate-300" />
-              </div>
-              <div>
-                <label class="block text-sm font-bold text-slate-700 mb-1">Nama Penulis</label>
-                <input type="text" id="berita-penulis" required value="Guru Kelas TK Pembina" class="w-full px-4 py-3 rounded-xl border border-slate-300" />
-              </div>
-            </div>
-            <div>
-              <label class="block text-sm font-bold text-slate-700 mb-1">Cerita / Isi Berita</label>
-              <textarea id="berita-isi" rows="4" required placeholder="Ceritakan keseruan kegiatan anak-anak hari ini..." class="w-full px-4 py-3 rounded-xl border border-slate-300"></textarea>
-            </div>
-            ${fileDropzoneHTML("Lampiran Foto, Video, atau Dokumen PDF (Opsional)")}
-            <button type="submit" id="btn-submit-berita" class="px-8 py-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-base shadow-lg flex items-center gap-2">
-              <i data-lucide="send" class="w-5 h-5"></i> Simpan & Tayangkan Berita
+      <div class="space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-xl font-black text-slate-800">Pantau Tampilan Web Publik</h2>
+            <p class="text-xs text-slate-500">Pratinjau langsung halaman publik (index.html) setelah perubahan disimpan.</p>
+          </div>
+          <div class="flex gap-2">
+            <button type="button" id="refresh-preview-btn" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold flex items-center gap-1.5">
+              <i data-lucide="refresh-cw" class="w-4 h-4"></i> Muat Ulang Preview
             </button>
-          </form>
+            <a href="index.html" target="_blank" rel="noopener noreferrer" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">
+              Buka Tab Baru
+            </a>
+          </div>
         </div>
-
-        <div class="space-y-3">
-          <h3 class="text-lg font-extrabold text-slate-800">Daftar Berita yang Sudah Tayang</h3>
-          ${cachedLists.berita.map((b) => `
-            <div class="bg-white p-4 rounded-2xl border border-slate-200 flex justify-between items-center gap-4">
-              <div>
-                <h4 class="font-bold text-slate-800">${b.judul}</h4>
-                <p class="text-xs text-slate-400">${b.tanggal} • ${b.penulis}</p>
-              </div>
-              <button onclick="deleteContent('berita', '${b.id}')" class="px-4 py-2 rounded-xl bg-rose-50 text-rose-600 font-bold text-xs hover:bg-rose-100">Hapus</button>
-            </div>
-          `).join("")}
+        <div class="rounded-2xl overflow-hidden border border-slate-200 bg-slate-50">
+          <iframe id="public-preview-frame" src="index.html?t=${Date.now()}" title="Pratinjau Web Publik" class="w-full h-[720px]"></iframe>
         </div>
       </div>
     `;
-    attachDropzoneEvents();
-    document.getElementById("form-berita").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const btn = document.getElementById("btn-submit-berita");
-      btn.disabled = true;
-      btn.textContent = "Sedang Mengunggah & Menayangkan...";
-
-      try {
-        const media = await uploadMediaFile(selectedFile, "berita");
-        await addDoc(collection(db, "berita"), {
-          judul: document.getElementById("berita-judul").value,
-          tanggal: document.getElementById("berita-tanggal").value,
-          penulis: document.getElementById("berita-penulis").value,
-          isi: document.getElementById("berita-isi").value,
-          fileUrl: media.url,
-          fileType: media.type,
-          createdAt: serverTimestamp()
-        });
-
-        selectedFile = null;
-        showToast("Berhasil! Berita kegiatan sudah tayang di website sekolah.");
-        renderAdminWorkspace();
-      } catch (err) {
-        alert(err.message);
-        btn.disabled = false;
-        btn.textContent = "Simpan & Tayangkan Berita";
-      }
+    document.getElementById("refresh-preview-btn")?.addEventListener("click", () => {
+      const frame = document.getElementById("public-preview-frame");
+      if (frame) frame.src = `index.html?t=${Date.now()}`;
+      showToast("Preview Diperbarui", "Menampilkan versi publik terbaru.");
     });
+    refreshIcons();
+    return;
   }
 
-  else if (activeTab === "pengumuman") {
+  if (adminState.activeTab === "profil") {
+    const p = adminState.cache.profil || {};
     ws.innerHTML = `
-      <div class="space-y-8">
-        <div class="bg-white rounded-3xl p-6 sm:p-8 shadow-sm border border-slate-200 space-y-5">
-          <h2 class="text-2xl font-black text-slate-800 flex items-center gap-2">
-            <span class="p-2 rounded-xl bg-amber-100 text-amber-600"><i data-lucide="megaphone" class="w-6 h-6"></i></span>
-            Buat Pengumuman / Info SPMB Baru
-          </h2>
-          <form id="form-pengumuman" class="space-y-4">
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label class="block text-sm font-bold text-slate-700 mb-1">Jenis Informasi</label>
-                <select id="info-kategori" class="w-full px-4 py-3 rounded-xl border border-slate-300 bg-white">
-                  <option value="Info SPMB">Info SPMB (Penerimaan Murid Baru)</option>
-                  <option value="Kalender Akademik">Kalender Akademik</option>
-                  <option value="Surat Edaran Orang Tua">Surat Edaran Orang Tua</option>
-                </select>
-              </div>
-              <div>
-                <label class="block text-sm font-bold text-slate-700 mb-1">Tanggal Pengumuman</label>
-                <input type="text" id="info-tanggal" required value="24 Desember 2026" class="w-full px-4 py-3 rounded-xl border border-slate-300" />
-              </div>
+      <div class="space-y-5">
+        <h2 class="text-xl font-black text-slate-800">Profil Sekolah &amp; Sambutan Kepala Sekolah</h2>
+        <form id="profil-form" class="space-y-4">
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">Nama Kepala Sekolah</label>
+              <input name="namaKepsek" value="${escapeHtml(p.namaKepsek || "")}" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm" />
             </div>
             <div>
-              <label class="block text-sm font-bold text-slate-700 mb-1">Judul Pengumuman</label>
-              <input type="text" id="info-judul" required placeholder="Contoh: Jadwal Pendaftaran Murid Baru Tahun Ajaran 2027/2028" class="w-full px-4 py-3 rounded-xl border border-slate-300" />
-            </div>
-            <div>
-              <label class="block text-sm font-bold text-slate-700 mb-1">Isi Pengumuman Lengkap</label>
-              <textarea id="info-isi" rows="4" required placeholder="Tuliskan rincian informasi untuk orang tua murid..." class="w-full px-4 py-3 rounded-xl border border-slate-300"></textarea>
-            </div>
-            ${fileDropzoneHTML("Lampirkan Brosur Foto, Video Penjelasan, atau File Edaran PDF")}
-            <button type="submit" id="btn-submit-info" class="px-8 py-4 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white font-extrabold text-base shadow-lg flex items-center gap-2">
-              <i data-lucide="check-circle" class="w-5 h-5"></i> Simpan & Tayangkan Pengumuman
-            </button>
-          </form>
-        </div>
-
-        <div class="space-y-3">
-          <h3 class="text-lg font-extrabold text-slate-800">Daftar Pengumuman Tayang</h3>
-          ${cachedLists.pengumuman.map((p) => `
-            <div class="bg-white p-4 rounded-2xl border border-slate-200 flex justify-between items-center gap-4">
-              <div>
-                <span class="text-xs font-bold text-sky-600">${p.kategori}</span>
-                <h4 class="font-bold text-slate-800">${p.judul}</h4>
-              </div>
-              <button onclick="deleteContent('pengumuman', '${p.id}')" class="px-4 py-2 rounded-xl bg-rose-50 text-rose-600 font-bold text-xs hover:bg-rose-100">Hapus</button>
-            </div>
-          `).join("")}
-        </div>
-      </div>
-    `;
-    attachDropzoneEvents();
-    document.getElementById("form-pengumuman").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const btn = document.getElementById("btn-submit-info");
-      btn.disabled = true;
-      btn.textContent = "Sedang Menayangkan...";
-
-      try {
-        const media = await uploadMediaFile(selectedFile, "pengumuman");
-        await addDoc(collection(db, "pengumuman"), {
-          kategori: document.getElementById("info-kategori").value,
-          tanggal: document.getElementById("info-tanggal").value,
-          judul: document.getElementById("info-judul").value,
-          isi: document.getElementById("info-isi").value,
-          fileUrl: media.url,
-          fileType: media.type,
-          createdAt: serverTimestamp()
-        });
-
-        selectedFile = null;
-        showToast("Berhasil! Pengumuman sudah tayang dan dapat diunduh orang tua.");
-        renderAdminWorkspace();
-      } catch (err) {
-        alert(err.message);
-        btn.disabled = false;
-        btn.textContent = "Simpan & Tayangkan Pengumuman";
-      }
-    });
-  }
-
-  else if (activeTab === "galeri") {
-    ws.innerHTML = `
-      <div class="space-y-8">
-        <div class="bg-white rounded-3xl p-6 sm:p-8 shadow-sm border border-slate-200 space-y-5">
-          <h2 class="text-2xl font-black text-slate-800">Tambah Foto atau Video ke Galeri</h2>
-          <form id="form-galeri" class="space-y-4">
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label class="block text-sm font-bold text-slate-700 mb-1">Judul Dokumentasi</label>
-                <input type="text" id="galeri-judul" required placeholder="Contoh: Pentas Seni Akhir Tahun" class="w-full px-4 py-3 rounded-xl border border-slate-300" />
-              </div>
-              <div>
-                <label class="block text-sm font-bold text-slate-700 mb-1">Kategori Album</label>
-                <select id="galeri-kategori" class="w-full px-4 py-3 rounded-xl border border-slate-300 bg-white">
-                  <option value="Pembelajaran">Pembelajaran</option>
-                  <option value="Lomba & Seni">Lomba & Seni</option>
-                  <option value="Outing Class">Outing Class</option>
-                  <option value="Perayaan Hari Besar">Perayaan Hari Besar</option>
-                </select>
-              </div>
-            </div>
-            ${fileDropzoneHTML("Pilih Foto atau Video dari Perangkat", "image/*,video/*")}
-            <div>
-              <label class="block text-sm font-bold text-slate-700 mb-1">Atau Tempel Tautan Video YouTube (Jika tidak mengunggah file video)</label>
-              <input type="url" id="galeri-yt" placeholder="https://www.youtube.com/watch?v=..." class="w-full px-4 py-3 rounded-xl border border-slate-300" />
-            </div>
-            <button type="submit" class="px-8 py-4 rounded-2xl bg-violet-600 hover:bg-violet-700 text-white font-extrabold text-base shadow-lg">
-              Simpan & Tayangkan ke Galeri
-            </button>
-          </form>
-        </div>
-      </div>
-    `;
-    attachDropzoneEvents();
-    document.getElementById("form-galeri").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const ytUrl = document.getElementById("galeri-yt").value;
-      let mediaUrl = ytUrl;
-      let mediaType = ytUrl ? "youtube" : "image";
-
-      try {
-        if (selectedFile) {
-          const up = await uploadMediaFile(selectedFile, "galeri");
-          mediaUrl = up.url;
-          mediaType = up.type;
-        }
-
-        await addDoc(collection(db, "galeri"), {
-          judul: document.getElementById("galeri-judul").value,
-          kategori: document.getElementById("galeri-kategori").value,
-          mediaUrl,
-          mediaType,
-          createdAt: serverTimestamp()
-        });
-
-        selectedFile = null;
-        showToast("Berhasil! Foto/Video sudah masuk ke Galeri Sekolah.");
-        renderAdminWorkspace();
-      } catch (err) {
-        alert(err.message);
-      }
-    });
-  }
-
-  else if (activeTab === "rombel") {
-    ws.innerHTML = `
-      <div class="bg-white rounded-3xl p-6 sm:p-8 shadow-sm border border-slate-200 space-y-5">
-        <h2 class="text-2xl font-black text-slate-800">Perbarui Data Kelas (A, B1, B2, B3)</h2>
-        <form id="form-rombel" class="space-y-4">
-          <div>
-            <label class="block text-sm font-bold text-slate-700 mb-1">Pilih Rombongan Belajar</label>
-            <select id="rombel-kode" class="w-full px-4 py-3 rounded-xl border border-slate-300 bg-white font-bold">
-              <option value="A">Kelompok A</option>
-              <option value="B1">Kelompok B1</option>
-              <option value="B2">Kelompok B2</option>
-              <option value="B3">Kelompok B3</option>
-            </select>
-          </div>
-          <div>
-            <label class="block text-sm font-bold text-slate-700 mb-1">Nama Wali Kelas (Lengkap dengan Gelar)</label>
-            <input type="text" id="rombel-wali" required placeholder="Contoh: Ni Putu Ayu Lestari, S.Pd" class="w-full px-4 py-3 rounded-xl border border-slate-300" />
-          </div>
-          <div class="grid grid-cols-2 gap-4">
-            <div>
-              <label class="block text-sm font-bold text-slate-700 mb-1">Jumlah Murid Laki-Laki</label>
-              <input type="number" id="rombel-laki" required value="12" class="w-full px-4 py-3 rounded-xl border border-slate-300" />
-            </div>
-            <div>
-              <label class="block text-sm font-bold text-slate-700 mb-1">Jumlah Murid Perempuan</label>
-              <input type="number" id="rombel-perempuan" required value="12" class="w-full px-4 py-3 rounded-xl border border-slate-300" />
+              <label class="block text-xs font-bold text-slate-600 mb-1">URL Foto Kepala Sekolah</label>
+              <input id="profil-foto-url" name="fotoKepsek" value="${escapeHtml(p.fotoKepsek || "")}" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm" />
+              <input type="file" accept="image/*" id="profil-foto-file" class="mt-2 text-xs" />
             </div>
           </div>
           <div>
-            <label class="block text-sm font-bold text-slate-700 mb-1">Deskripsi Fokus Kegiatan Kelas</label>
-            <textarea id="rombel-desk" rows="3" required class="w-full px-4 py-3 rounded-xl border border-slate-300"></textarea>
+            <label class="block text-xs font-bold text-slate-600 mb-1">URL Hero Banner</label>
+            <input id="profil-hero-url" name="heroImage" value="${escapeHtml(p.heroImage || "")}" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm" />
+            <input type="file" accept="image/*" id="profil-hero-file" class="mt-2 text-xs" />
           </div>
-          ${fileDropzoneHTML("Ganti Foto Wali Kelas (Opsional)", "image/*")}
-          <button type="submit" class="px-8 py-4 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white font-extrabold text-base shadow-lg">
-            Simpan Perubahan Data Kelas
-          </button>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Sambutan Kepala Sekolah</label>
+            <textarea name="sambutanKepsek" rows="3" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm">${escapeHtml(p.sambutanKepsek || "")}</textarea>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Visi Sekolah</label>
+            <textarea name="visi" rows="2" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm">${escapeHtml(p.visi || "")}</textarea>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Sejarah Singkat</label>
+            <textarea name="sejarah" rows="3" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm">${escapeHtml(p.sejarah || "")}</textarea>
+          </div>
+          <button type="submit" class="px-6 py-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-bold">Simpan Perubahan Profil</button>
         </form>
       </div>
     `;
-    attachDropzoneEvents();
-    document.getElementById("form-rombel").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const kode = document.getElementById("rombel-kode").value;
-      const payload = {
-        waliKelas: document.getElementById("rombel-wali").value,
-        laki: Number(document.getElementById("rombel-laki").value),
-        perempuan: Number(document.getElementById("rombel-perempuan").value),
-        deskripsi: document.getElementById("rombel-desk").value
-      };
+
+    document.getElementById("profil-foto-file")?.addEventListener("change", async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
       try {
-        if (selectedFile) {
-          const up = await uploadMediaFile(selectedFile, "rombel");
-          payload.fotoWali = up.url;
-        }
-        await setDoc(doc(db, "rombel", kode), payload, { merge: true });
-        selectedFile = null;
-        showToast(`Berhasil! Data Kelas ${kode} telah diperbarui.`);
+        const up = await uploadToCloudinary(f);
+        if (up) document.getElementById("profil-foto-url").value = up.url;
       } catch (err) {
-        alert(err.message);
+        showToast("Gagal Unggah", err.message, "error");
       }
     });
+
+    document.getElementById("profil-hero-file")?.addEventListener("change", async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      try {
+        const up = await uploadToCloudinary(f);
+        if (up) document.getElementById("profil-hero-url").value = up.url;
+      } catch (err) {
+        showToast("Gagal Unggah", err.message, "error");
+      }
+    });
+
+    document.getElementById("profil-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      try {
+        await setDoc(doc(db, "settings", "profil"), {
+          namaKepsek: fd.get("namaKepsek"),
+          fotoKepsek: fd.get("fotoKepsek"),
+          heroImage: fd.get("heroImage"),
+          sambutanKepsek: fd.get("sambutanKepsek"),
+          visi: fd.get("visi"),
+          sejarah: fd.get("sejarah"),
+          updatedAt: serverTimestamp()
+        }, { merge: true });
+        await loadAllData();
+        showToast("Profil Tersimpan", "Perubahan profil langsung sinkron ke web publik.");
+      } catch (err) {
+        showToast("Gagal Simpan", err.message, "error");
+      }
+    });
+    refreshIcons();
+    return;
   }
 
-  else if (activeTab === "gtk") {
-    ws.innerHTML = `
-      <div class="space-y-8">
-        <div class="bg-white rounded-3xl p-6 sm:p-8 shadow-sm border border-slate-200 space-y-5">
-          <h2 class="text-2xl font-black text-slate-800">+ Tambah Data Guru / Staf GTK</h2>
-          <form id="form-gtk" class="space-y-4">
-            <div>
-              <label class="block text-sm font-bold text-slate-700 mb-1">Nama Lengkap & Gelar</label>
-              <input type="text" id="gtk-nama" required placeholder="Contoh: Ni Made Sri Wahyuni, S.Pd.AUD" class="w-full px-4 py-3 rounded-xl border border-slate-300" />
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label class="block text-sm font-bold text-slate-700 mb-1">Jabatan</label>
-                <input type="text" id="gtk-jabatan" required placeholder="Contoh: Guru Kelas Kelompok B1" class="w-full px-4 py-3 rounded-xl border border-slate-300" />
-              </div>
-              <div>
-                <label class="block text-sm font-bold text-slate-700 mb-1">Nomor Urut Tampil</label>
-                <input type="number" id="gtk-urutan" required value="1" class="w-full px-4 py-3 rounded-xl border border-slate-300" />
-              </div>
-            </div>
-            ${fileDropzoneHTML("Pilih Foto Profil Guru / Staf", "image/*")}
-            <button type="submit" class="px-8 py-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-base shadow-lg">
-              Simpan & Tayangkan Profil GTK
-            </button>
-          </form>
+  const col = adminState.activeTab;
+  const rows = adminState.cache[col] || [];
+  const labelMap = {
+    pengumuman: "Pengumuman & SPMB",
+    berita: "Berita Kegiatan",
+    galeri: "Galeri Foto & Video",
+    gtk: "Guru & GTK",
+    fasilitas: "Fasilitas",
+    program: "Program Sekolah",
+    rombel: "Rombongan Belajar"
+  };
+
+  ws.innerHTML = `
+    <div class="space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-xl font-black text-slate-800">Kelola ${escapeHtml(labelMap[col] || col)}</h2>
+          <p class="text-xs text-slate-500">Tambah, edit, atau hapus data yang tampil di web publik.</p>
         </div>
-
-        <div class="space-y-3">
-          ${cachedLists.gtk.map((g) => `
-            <div class="bg-white p-4 rounded-2xl border border-slate-200 flex justify-between items-center">
-              <div>
-                <h4 class="font-bold text-slate-800">${g.nama}</h4>
-                <p class="text-xs text-slate-500">${g.jabatan}</p>
-              </div>
-              <button onclick="deleteContent('gtk', '${g.id}')" class="px-4 py-2 rounded-xl bg-rose-50 text-rose-600 font-bold text-xs">Hapus</button>
-            </div>
-          `).join("")}
-        </div>
+        <button type="button" id="open-add-btn" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5">
+          <i data-lucide="plus" class="w-4 h-4"></i> Tambah Data Baru
+        </button>
       </div>
-    `;
-    attachDropzoneEvents();
-    document.getElementById("form-gtk").addEventListener("submit", async (e) => {
-      e.preventDefault();
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse text-sm">
+          <thead>
+            <tr class="border-b border-slate-200 text-xs uppercase text-slate-400">
+              <th class="py-3 px-3">Judul / Nama</th>
+              <th class="py-3 px-3">Media / Info</th>
+              <th class="py-3 px-3 text-right">Aksi</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            ${rows.length ? rows.map((item) => {
+              const title = item.judul || item.nama || item.id;
+              const previewUrl = item.mediaUrl || item.fileUrl || item.foto || "";
+              const sub = item.kategori || item.jabatan || item.tanggal || "";
+              return `
+                <tr>
+                  <td class="py-3 px-3 font-bold text-slate-800">
+                    ${escapeHtml(title)}
+                    ${sub ? `<span class="block text-xs font-normal text-slate-400">${escapeHtml(sub)}</span>` : ""}
+                  </td>
+                  <td class="py-3 px-3">
+                    ${previewUrl && /\.(jpg|jpeg|png|webp|gif)|cloudinary/i.test(previewUrl)
+                      ? `<img src="${escapeHtml(previewUrl)}" alt="${escapeHtml(title)}" class="w-16 h-12 rounded-lg object-cover border border-slate-200" />`
+                      : `<span class="text-xs text-slate-500">${escapeHtml(previewUrl ? "Lampiran/Tautan" : "-")}</span>`}
+                  </td>
+                  <td class="py-3 px-3 text-right space-x-2 whitespace-nowrap">
+                    <button type="button" data-edit-id="${escapeHtml(item.id)}" class="edit-row-btn px-3 py-1.5 rounded-lg bg-sky-50 text-sky-700 hover:bg-sky-100 text-xs font-bold">Edit</button>
+                    <button type="button" data-del-id="${escapeHtml(item.id)}" class="del-row-btn px-3 py-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 text-xs font-bold">Hapus</button>
+                  </td>
+                </tr>
+              `;
+            }).join("") : `
+              <tr><td colspan="3" class="py-8 text-center text-slate-400">Belum ada data pada bagian ini.</td></tr>
+            `}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  document.getElementById("open-add-btn")?.addEventListener("click", () => openCrudModal(col, null));
+
+  ws.querySelectorAll(".edit-row-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const record = rows.find((r) => r.id === btn.dataset.editId) || null;
+      openCrudModal(col, record);
+    });
+  });
+
+  ws.querySelectorAll(".del-row-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.dataset.delId;
+      if (!confirm("Yakin ingin menghapus data ini secara permanen?")) return;
       try {
-        const up = await uploadMediaFile(selectedFile, "gtk");
-        await addDoc(collection(db, "gtk"), {
-          nama: document.getElementById("gtk-nama").value,
-          jabatan: document.getElementById("gtk-jabatan").value,
-          urutan: Number(document.getElementById("gtk-urutan").value),
-          foto: up.url || "https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=400&q=80"
-        });
-        selectedFile = null;
-        showToast("Berhasil! Data Guru/Staf telah ditayangkan.");
-        renderAdminWorkspace();
+        await deleteDoc(doc(db, col, id));
+        await loadAllData();
+        renderWorkspace();
+        showToast("Data Dihapus", "Item berhasil dihapus dari database dan web publik.");
       } catch (err) {
-        alert(err.message);
+        showToast("Gagal Hapus", err.message, "error");
       }
     });
-  }
+  });
 
-  else if (activeTab === "profil") {
-    ws.innerHTML = `
-      <div class="bg-white rounded-3xl p-6 sm:p-8 shadow-sm border border-slate-200 space-y-5">
-        <h2 class="text-2xl font-black text-slate-800">Ubah Sambutan Kepala Sekolah & Foto Gedung</h2>
-        <form id="form-profil" class="space-y-4">
-          <div>
-            <label class="block text-sm font-bold text-slate-700 mb-1">Nama Kepala Sekolah</label>
-            <input type="text" id="prof-kepsek" required value="Ni Made Sri Wahyuni, S.Pd.AUD" class="w-full px-4 py-3 rounded-xl border border-slate-300" />
-          </div>
-          <div>
-            <label class="block text-sm font-bold text-slate-700 mb-1">Teks Sambutan Beranda</label>
-            <textarea id="prof-sambutan" rows="4" required class="w-full px-4 py-3 rounded-xl border border-slate-300">Om Swastiastu, Selamat datang di portal resmi TK Negeri Pembina Kecamatan Seririt.</textarea>
-          </div>
-          <div>
-            <label class="block text-sm font-bold text-slate-700 mb-1">Visi Sekolah</label>
-            <textarea id="prof-visi" rows="2" required class="w-full px-4 py-3 rounded-xl border border-slate-300">Terwujudnya Peserta Didik Usia Dini yang Berkarakter Mulia, Cerdas, Ceria, Mandiri, dan Berbudaya.</textarea>
-          </div>
-          ${fileDropzoneHTML("Ganti Foto Utama Gedung Sekolah (Opsional)", "image/*")}
-          <button type="submit" class="px-8 py-4 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white font-extrabold text-base shadow-lg">
-            Simpan & Perbarui Profil Sekolah
-          </button>
-        </form>
-      </div>
-    `;
-    attachDropzoneEvents();
-    document.getElementById("form-profil").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const payload = {
-        namaKepsek: document.getElementById("prof-kepsek").value,
-        sambutanKepsek: document.getElementById("prof-sambutan").value,
-        visi: document.getElementById("prof-visi").value
-      };
-      try {
-        if (selectedFile) {
-          const up = await uploadMediaFile(selectedFile, "profil");
-          payload.heroImage = up.url;
-        }
-        await setDoc(doc(db, "settings", "profil"), payload, { merge: true });
-        selectedFile = null;
-        showToast("Berhasil! Profil dan sambutan sekolah sudah diperbarui.");
-      } catch (err) {
-        alert(err.message);
-      }
-    });
-  }
-
-  lucide.createIcons();
+  refreshIcons();
 }
 
-// Hapus Konten dengan Konfirmasi Bahasa Indonesia
-window.deleteContent = async function (colName, id) {
-  if (confirm("Apakah Anda yakin ingin menghapus informasi ini dari website sekolah?")) {
-    await deleteDoc(doc(db, colName, id));
-    showToast("Informasi berhasil dihapus dari website.");
-  }
-};
+function openCrudModal(col, record) {
+  adminState.editingId = record?.id || null;
+  const modal = document.getElementById("crud-modal");
+  const titleEl = document.getElementById("crud-modal-title");
+  const form = document.getElementById("crud-form");
+  if (!modal || !titleEl || !form) return;
+
+  titleEl.textContent = record ? `Edit Data (${col})` : `Tambah Data (${col})`;
+
+  const isGaleri = col === "galeri";
+  const isGtk = col === "gtk";
+  const isFasilitas = col === "fasilitas";
+  const isProgram = col === "program";
+
+  const currentUrl = record?.mediaUrl || record?.fileUrl || record?.foto || "";
+  const currentType = record?.mediaType || record?.fileType || "image";
+
+  form.innerHTML = `
+    <div>
+      <label class="block text-xs font-bold text-slate-600 mb-1">${isGtk ? "Nama Lengkap" : "Judul / Nama"}</label>
+      <input name="titleField" required value="${escapeHtml(record?.judul || record?.nama || "")}" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm" />
+    </div>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div>
+        <label class="block text-xs font-bold text-slate-600 mb-1">${isGtk ? "Jabatan" : "Kategori"}</label>
+        <input name="catField" value="${escapeHtml(record?.kategori || record?.jabatan || "")}" placeholder="${isGaleri ? "Pembelajaran / Lomba & Seni / Outing Class" : "Info Resmi"}" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm" />
+      </div>
+      <div>
+        <label class="block text-xs font-bold text-slate-600 mb-1">${isGtk ? "Urutan Tampil" : "Tanggal"}</label>
+        <input name="metaField" value="${escapeHtml(isGtk ? (record?.urutan ?? 1) : (record?.tanggal || new Date().toLocaleDateString("id-ID")))}" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm" />
+      </div>
+    </div>
+    ${!isGtk ? `
+      <div>
+        <label class="block text-xs font-bold text-slate-600 mb-1">Deskripsi / Isi</label>
+        <textarea name="bodyField" rows="4" class="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm">${escapeHtml(record?.isi || record?.deskripsi || "")}</textarea>
+      </div>
+    ` : ""}
+    <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+      <label class="block text-xs font-bold text-slate-700">Unggah Foto / Video / PDF (Cloudinary)</label>
+      <input type="file" id="crud-file-input" accept="image/*,video/*,application/pdf" class="text-xs" />
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <input id="crud-media-url" name="mediaUrl" value="${escapeHtml(currentUrl)}" placeholder="https://..." class="sm:col-span-2 px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white" />
+        <select id="crud-media-type" name="mediaType" class="px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white">
+          <option value="image" ${currentType === "image" ? "selected" : ""}>Foto</option>
+          <option value="video" ${currentType === "video" ? "selected" : ""}>Video</option>
+          <option value="youtube" ${currentType === "youtube" ? "selected" : ""}>YouTube</option>
+          <option value="pdf" ${currentType === "pdf" ? "selected" : ""}>PDF</option>
+        </select>
+      </div>
+    </div>
+    <div class="flex justify-end gap-2 pt-2">
+      <button type="button" id="crud-cancel-btn" class="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold">Batal</button>
+      <button type="submit" class="px-6 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold">Simpan ke Publik</button>
+    </div>
+  `;
+
+  document.getElementById("crud-file-input")?.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const uploaded = await uploadToCloudinary(file);
+      if (uploaded) {
+        document.getElementById("crud-media-url").value = uploaded.url;
+        const typeSel = document.getElementById("crud-media-type");
+        if (typeSel && uploaded.fileType !== "image") typeSel.value = uploaded.fileType;
+        else if (typeSel) typeSel.value = "image";
+      }
+    } catch (err) {
+      showToast("Upload Gagal", err.message, "error");
+    }
+  });
+
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(form);
+    const titleVal = fd.get("titleField")?.toString().trim();
+    const catVal = fd.get("catField")?.toString().trim();
+    const metaVal = fd.get("metaField")?.toString().trim();
+    const bodyVal = fd.get("bodyField")?.toString() || "";
+    const urlVal = fd.get("mediaUrl")?.toString().trim() || "";
+    const typeVal = fd.get("mediaType")?.toString() || "image";
+
+    const payload = { updatedAt: serverTimestamp() };
+    if (isGtk) {
+      payload.nama = titleVal;
+      payload.jabatan = catVal;
+      payload.urutan = Number(metaVal) || 1;
+      payload.foto = urlVal;
+    } else if (isFasilitas || isProgram) {
+      payload.nama = titleVal;
+      payload.judul = titleVal;
+      payload.kategori = catVal;
+      payload.deskripsi = bodyVal;
+      payload.foto = urlVal;
+    } else if (isGaleri) {
+      payload.judul = titleVal;
+      payload.kategori = catVal || "Pembelajaran";
+      payload.tanggal = metaVal;
+      payload.isi = bodyVal;
+      payload.mediaUrl = urlVal;
+      payload.mediaType = typeVal;
+    } else {
+      payload.judul = titleVal;
+      payload.kategori = catVal || "Info Resmi";
+      payload.tanggal = metaVal;
+      payload.isi = bodyVal;
+      payload.fileUrl = urlVal;
+      payload.fileType = typeVal;
+    }
+
+    try {
+      if (adminState.editingId) {
+        await updateDoc(doc(db, col, adminState.editingId), payload);
+        showToast("Berhasil Diperbarui", "Perubahan sudah tersimpan dan tampil di web publik.");
+      } else {
+        payload.createdAt = serverTimestamp();
+        await addDoc(collection(db, col), payload);
+        showToast("Berhasil Dipublikasikan", "Data & unggahan baru sudah masuk ke web publik.");
+      }
+      modal.classList.add("hidden");
+      await loadAllData();
+      renderWorkspace();
+    } catch (err) {
+      showToast("Gagal Menyimpan", err.message, "error");
+    }
+  };
+
+  modal.classList.remove("hidden");
+  refreshIcons();
+}
+
+document.getElementById("crud-modal-close")?.addEventListener("click", () => {
+  document.getElementById("crud-modal")?.classList.add("hidden");
+});
+document.getElementById("crud-cancel-btn")?.addEventListener("click", () => {
+  document.getElementById("crud-modal")?.classList.add("hidden");
+});
