@@ -1,12 +1,13 @@
 export const DEFAULT_PROFIL = {
   namaSekolah: "TK Negeri Pembina Kecamatan Seririt",
-  npsn: "69871270",
+  npsn: "69871260",
   akreditasi: "Terakreditasi B",
   alamat: "Kecamatan Seririt, Kabupaten Buleleng, Bali",
   jamOperasional: "Senin - Jumat: 07.30 - 12.00 WITA",
   namaKepsek: "Kepala Sekolah TK Negeri Pembina Kecamatan Seririt",
   fotoKepsek: "",
   heroImage: "",
+  videoSekolah: "",
   sambutanKepsek: "Selamat datang di website resmi TK Negeri Pembina Kecamatan Seririt. Kami berkomitmen menghadirkan layanan PAUD yang aman, ramah anak, dan menyenangkan.",
   visi: "Mewujudkan peserta didik yang beriman, kreatif, mandiri, dan berbudaya.",
   sejarah: "TK Negeri Pembina Kecamatan Seririt melayani pendidikan anak usia dini di wilayah Kecamatan Seririt, Kabupaten Buleleng, Bali."
@@ -39,6 +40,13 @@ export function isImageLike(url, type = "") {
   return /\.(jpg|jpeg|png|webp|gif)(\?.*)?$/i.test(url) || /res\.cloudinary\.com/i.test(url);
 }
 
+export function extractYouTubeId(url) {
+  const raw = String(url ?? "").trim();
+  if (!raw) return "";
+  const match = raw.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{6,})/);
+  return match ? match[1] : "";
+}
+
 export function toMillis(ts) {
   if (!ts) return 0;
   if (typeof ts.toMillis === "function") return ts.toMillis();
@@ -60,7 +68,7 @@ function menuDotsHtml({ col, id, canDelete = true, label = "Opsi" }) {
       </button>
       <div
         data-menu-dropdown
-        class="hidden absolute right-0 mt-1.5 w-40 rounded-2xl bg-white border border-slate-200 shadow-xl py-1.5 text-left"
+        class="hidden absolute right-0 mt-1.5 w-44 rounded-2xl bg-white border border-slate-200 shadow-xl py-1.5 text-left"
       >
         <button
           type="button"
@@ -69,7 +77,7 @@ function menuDotsHtml({ col, id, canDelete = true, label = "Opsi" }) {
           data-id="${escapeHtml(id)}"
           class="w-full px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-sky-50 hover:text-sky-700 flex items-center gap-2"
         >
-          <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit / Ganti Foto
+          <i data-lucide="pencil" class="w-3.5 h-3.5"></i> Edit / Ganti
         </button>
         ${canDelete ? `
           <button
@@ -83,6 +91,40 @@ function menuDotsHtml({ col, id, canDelete = true, label = "Opsi" }) {
           </button>
         ` : ""}
       </div>
+    </div>
+  `;
+}
+
+function renderVideoPlayer(url, title = "Video Profil Sekolah") {
+  const safeUrl = safeMediaUrl(url);
+  if (!safeUrl) {
+    return `
+      <div class="w-full h-64 sm:h-80 rounded-2xl bg-slate-50 border border-dashed border-slate-200 flex flex-col items-center justify-center text-slate-400 p-6 text-center">
+        <i data-lucide="video" class="w-10 h-10 mb-2 text-sky-500"></i>
+        <p class="text-sm font-bold text-slate-600">Video Profil Sekolah Belum Diunggah</p>
+        <p class="text-xs mt-1">Admin dapat mengunggah video MP4 atau menempelkan tautan YouTube melalui menu titik tiga.</p>
+      </div>
+    `;
+  }
+
+  const ytId = extractYouTubeId(safeUrl);
+  if (ytId) {
+    return `
+      <div class="w-full aspect-video rounded-2xl overflow-hidden border border-slate-200 bg-black">
+        <iframe
+          src="https://www.youtube.com/embed/${escapeHtml(ytId)}"
+          title="${escapeHtml(title)}"
+          class="w-full h-full"
+          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+          allowfullscreen
+        ></iframe>
+      </div>
+    `;
+  }
+
+  return `
+    <div class="w-full rounded-2xl overflow-hidden border border-slate-200 bg-black">
+      <video src="${escapeHtml(safeUrl)}" controls preload="metadata" class="w-full max-h-[460px] object-contain mx-auto"></video>
     </div>
   `;
 }
@@ -141,13 +183,59 @@ export function renderSiteContent(state, isAdmin = false) {
   const page = state.activePage;
 
   if (page === "profil") {
+    const kepsekUrl = safeMediaUrl(p.fotoKepsek);
     return `
       <section class="max-w-7xl mx-auto px-4 sm:px-6 py-10 space-y-8">
-        <div class="bg-white rounded-3xl p-8 border border-slate-100 shadow-sm relative space-y-4">
-          ${isAdmin ? `<div class="absolute top-5 right-5">${menuDotsHtml({ col: "settings", id: "profil", canDelete: false })}</div>` : ""}
-          <h1 class="text-2xl font-black text-slate-900">Profil ${escapeHtml(p.namaSekolah)}</h1>
-          <p class="text-sm text-slate-600 leading-relaxed">${escapeHtml(p.sejarah)}</p>
-          <p class="text-sm text-slate-700 bg-sky-50/70 p-4 rounded-2xl border border-sky-100"><strong>Visi:</strong> ${escapeHtml(p.visi)}</p>
+        <div class="bg-white rounded-3xl p-8 border border-slate-100 shadow-sm relative space-y-6">
+          ${isAdmin ? `<div class="absolute top-5 right-5">${menuDotsHtml({ col: "settings", id: "profil", canDelete: false, label: "Edit Profil Sekolah" })}</div>` : ""}
+          <div class="space-y-2 pr-10">
+            <span class="inline-block px-3 py-1 rounded-full bg-sky-50 text-sky-700 text-xs font-bold">Profil Satuan Pendidikan</span>
+            <h1 class="text-2xl sm:text-3xl font-black text-slate-900">${escapeHtml(p.namaSekolah)}</h1>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-sm">
+            <div class="p-4 rounded-2xl bg-slate-50 border border-slate-100">
+              <span class="text-xs text-slate-400 block">NPSN</span>
+              <strong class="text-slate-800">${escapeHtml(p.npsn)}</strong>
+            </div>
+            <div class="p-4 rounded-2xl bg-slate-50 border border-slate-100">
+              <span class="text-xs text-slate-400 block">Akreditasi</span>
+              <strong class="text-slate-800">${escapeHtml(p.akreditasi)}</strong>
+            </div>
+            <div class="p-4 rounded-2xl bg-slate-50 border border-slate-100">
+              <span class="text-xs text-slate-400 block">Jam Layanan</span>
+              <strong class="text-slate-800">${escapeHtml(p.jamOperasional)}</strong>
+            </div>
+            <div class="p-4 rounded-2xl bg-slate-50 border border-slate-100">
+              <span class="text-xs text-slate-400 block">Lokasi</span>
+              <strong class="text-slate-800">${escapeHtml(p.alamat)}</strong>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center pt-2">
+            <div class="lg:col-span-4 flex flex-col items-center text-center p-5 rounded-2xl bg-slate-50 border border-slate-100">
+              ${kepsekUrl
+                ? `<img src="${escapeHtml(kepsekUrl)}" alt="${escapeHtml(p.namaKepsek)}" class="w-28 h-28 rounded-full object-cover border-4 border-white shadow mb-3" />`
+                : `<div class="w-28 h-28 rounded-full bg-sky-100 text-sky-700 flex items-center justify-center mb-3"><i data-lucide="user-check" class="w-10 h-10"></i></div>`
+              }
+              <h2 class="font-extrabold text-slate-800 text-base">${escapeHtml(p.namaKepsek)}</h2>
+              <p class="text-xs text-slate-500">Kepala Sekolah</p>
+            </div>
+            <div class="lg:col-span-8 space-y-4">
+              <div class="space-y-1.5">
+                <h3 class="text-base font-black text-slate-800">Sambutan Kepala Sekolah</h3>
+                <p class="text-sm text-slate-600 leading-relaxed whitespace-pre-line">${escapeHtml(p.sambutanKepsek)}</p>
+              </div>
+              <div class="p-4 rounded-2xl bg-sky-50/80 border border-sky-100 space-y-1">
+                <h3 class="text-sm font-black text-sky-900">Visi Sekolah</h3>
+                <p class="text-sm text-slate-700 leading-relaxed">${escapeHtml(p.visi)}</p>
+              </div>
+              <div class="space-y-1.5">
+                <h3 class="text-base font-black text-slate-800">Sejarah Singkat</h3>
+                <p class="text-sm text-slate-600 leading-relaxed whitespace-pre-line">${escapeHtml(p.sejarah)}</p>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
     `;
@@ -157,23 +245,29 @@ export function renderSiteContent(state, isAdmin = false) {
     return `
       <section class="max-w-7xl mx-auto px-4 sm:px-6 py-10 space-y-6">
         <div class="flex items-center justify-between gap-3">
-          <h1 class="text-2xl font-black text-slate-900">Guru &amp; Tenaga Kependidikan (GTK)</h1>
+          <div>
+            <h1 class="text-2xl font-black text-slate-900">Guru &amp; Tenaga Kependidikan (GTK)</h1>
+            <p class="text-xs text-slate-500 mt-0.5">Profil lengkap pendidik dan tenaga kependidikan sekolah.</p>
+          </div>
           ${isAdmin ? `<button type="button" data-action="add" data-col="gtk" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">+ Tambah GTK</button>` : ""}
         </div>
         ${state.gtk.length ? `
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
             ${state.gtk.map((g) => {
               const foto = safeMediaUrl(g.foto || g.mediaUrl || g.fileUrl);
               return `
-                <div class="p-4 rounded-2xl border border-slate-100 bg-white shadow-sm relative flex items-center gap-4">
-                  ${isAdmin ? `<div class="absolute top-3 right-3">${menuDotsHtml({ col: "gtk", id: g.id })}</div>` : ""}
+                <div class="p-5 rounded-3xl border border-slate-100 bg-white shadow-sm relative flex items-start gap-4">
+                  ${isAdmin ? `<div class="absolute top-3.5 right-3.5">${menuDotsHtml({ col: "gtk", id: g.id })}</div>` : ""}
                   ${foto
-                    ? `<img src="${escapeHtml(foto)}" alt="${escapeHtml(g.nama || "")}" class="w-16 h-16 rounded-full object-cover shrink-0" />`
-                    : `<div class="w-16 h-16 rounded-full bg-sky-100 text-sky-700 flex items-center justify-center shrink-0 font-black">${escapeHtml((g.nama || "G").slice(0, 1))}</div>`
+                    ? `<img src="${escapeHtml(foto)}" alt="${escapeHtml(g.nama || "")}" class="w-20 h-20 rounded-2xl object-cover border border-slate-200 shrink-0" />`
+                    : `<div class="w-20 h-20 rounded-2xl bg-sky-100 text-sky-700 flex items-center justify-center shrink-0 font-black text-xl">${escapeHtml((g.nama || "G").slice(0, 1))}</div>`
                   }
-                  <div class="min-w-0 pr-6">
-                    <h2 class="font-bold text-slate-800 text-sm truncate">${escapeHtml(g.nama || "GTK")}</h2>
-                    <p class="text-xs text-slate-500">${escapeHtml(g.jabatan || "Tenaga Pendidik")}</p>
+                  <div class="min-w-0 pr-7 space-y-1">
+                    <h2 class="font-extrabold text-slate-800 text-sm leading-snug">${escapeHtml(g.nama || "GTK")}</h2>
+                    <p class="text-xs font-semibold text-sky-700">${escapeHtml(g.jabatan || "Tenaga Pendidik")}</p>
+                    <p class="text-xs text-slate-500">
+                      <span class="font-semibold text-slate-600">Pendidikan Terakhir:</span> ${escapeHtml(g.pendidikan || "-")}
+                    </p>
                   </div>
                 </div>
               `;
@@ -352,6 +446,18 @@ export function renderSiteContent(state, isAdmin = false) {
                </div>`
           }
         </div>
+      </div>
+
+      <!-- Slot Video Sekolah di Beranda -->
+      <div class="bg-white rounded-3xl p-6 sm:p-8 border border-slate-100 shadow-sm relative space-y-4">
+        <div class="flex items-center justify-between gap-3">
+          <div>
+            <h2 class="text-xl font-black text-slate-800">Video Profil Sekolah</h2>
+            <p class="text-xs text-slate-500">Suasana belajar, kegiatan anak, dan lingkungan ${escapeHtml(p.namaSekolah)}.</p>
+          </div>
+          ${isAdmin ? menuDotsHtml({ col: "video", id: "profil", canDelete: true, label: "Opsi Video Sekolah" }) : ""}
+        </div>
+        ${renderVideoPlayer(p.videoSekolah, `Video Profil ${p.namaSekolah}`)}
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-3 gap-6 bg-white rounded-3xl p-6 border border-slate-100 shadow-sm relative">
