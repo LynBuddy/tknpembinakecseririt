@@ -29,12 +29,20 @@ function refreshIcons() {
   }
 }
 
+function closeCrudModal() {
+  const modal = document.getElementById("crud-modal");
+  const form = document.getElementById("crud-form");
+  if (form) form.onsubmit = null;
+  if (modal) modal.classList.add("hidden");
+}
+
 function showToast(title, message, type = "success") {
   const toast = document.getElementById("admin-toast");
   const titleEl = document.getElementById("toast-title");
   const msgEl = document.getElementById("toast-message");
   const wrap = document.getElementById("toast-icon-wrap");
   if (!toast || !titleEl || !msgEl || !wrap) return;
+
   titleEl.textContent = title;
   msgEl.textContent = message;
   wrap.className = type === "error"
@@ -43,6 +51,7 @@ function showToast(title, message, type = "success") {
   wrap.innerHTML = `<i data-lucide="${type === "error" ? "alert-circle" : "check-circle-2"}" class="w-5 h-5"></i>`;
   toast.classList.remove("hidden");
   refreshIcons();
+
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toast.classList.add("hidden"), 4500);
 }
@@ -71,6 +80,14 @@ async function uploadToCloudinary(file) {
   }
   showToast("Berhasil Diunggah", `${file.name} sudah terunggah ke Cloudinary.`);
   return { url: data.secure_url, type: isPdf ? "pdf" : isVideo ? "video" : "image" };
+}
+
+function setSubmitting(form, isSubmitting, label = "Menyimpan...") {
+  const btn = form?.querySelector('button[type="submit"]');
+  if (!btn) return;
+  if (!btn.dataset.origText) btn.dataset.origText = btn.textContent.trim();
+  btn.disabled = isSubmitting;
+  btn.textContent = isSubmitting ? label : btn.dataset.origText;
 }
 
 function renderEditor() {
@@ -105,17 +122,17 @@ function renderEditor() {
       try {
         if (col === "hero") {
           await setDoc(doc(db, "settings", "profil"), { heroImage: "", updatedAt: serverTimestamp() }, { merge: true });
-          showToast("Foto Beranda Dihapus", "Banner beranda dikembalikan ke default.");
+          showToast("Berhasil Dihapus", "Foto beranda dikembalikan ke default.");
           return;
         }
         if (col === "video") {
           await setDoc(doc(db, "settings", "profil"), { videoSekolah: "", updatedAt: serverTimestamp() }, { merge: true });
-          showToast("Video Dihapus", "Video profil sekolah dihapus.");
+          showToast("Berhasil Dihapus", "Video profil sekolah dihapus.");
           return;
         }
         if (!confirm("Hapus data ini secara permanen?")) return;
         await deleteDoc(doc(db, col, id));
-        showToast("Dihapus", "Data berhasil dihapus dari web publik.");
+        showToast("Berhasil Dihapus", "Data berhasil dihapus dari halaman publik.");
       } catch (err) {
         showToast("Gagal Hapus", `${err.code || ""} ${err.message}`, "error");
       }
@@ -158,15 +175,18 @@ function openModal(col, id) {
     bindFileUpload("modal-file", "modal-url");
     form.onsubmit = async (e) => {
       e.preventDefault();
+      setSubmitting(form, true);
       try {
         await setDoc(doc(db, "settings", "profil"), {
           heroImage: document.getElementById("modal-url").value.trim(),
           updatedAt: serverTimestamp()
         }, { merge: true });
-        modal.classList.add("hidden");
-        showToast("Foto Beranda Tersimpan", "Perubahan langsung tampil di web publik.");
+        closeCrudModal();
+        showToast("Berhasil Disimpan", "Foto beranda sudah diperbarui.");
       } catch (err) {
         showToast("Gagal Simpan", `${err.code || ""} ${err.message}`, "error");
+      } finally {
+        setSubmitting(form, false);
       }
     };
   } else if (col === "video") {
@@ -184,15 +204,18 @@ function openModal(col, id) {
     bindFileUpload("modal-file", "modal-url");
     form.onsubmit = async (e) => {
       e.preventDefault();
+      setSubmitting(form, true);
       try {
         await setDoc(doc(db, "settings", "profil"), {
           videoSekolah: document.getElementById("modal-url").value.trim(),
           updatedAt: serverTimestamp()
         }, { merge: true });
-        modal.classList.add("hidden");
-        showToast("Video Tersimpan", "Video profil sekolah langsung tampil di Beranda.");
+        closeCrudModal();
+        showToast("Berhasil Disimpan", "Video profil sekolah sudah diperbarui.");
       } catch (err) {
         showToast("Gagal Simpan", `${err.code || ""} ${err.message}`, "error");
+      } finally {
+        setSubmitting(form, false);
       }
     };
   } else if (col === "settings") {
@@ -221,6 +244,7 @@ function openModal(col, id) {
     bindFileUpload("modal-file", "modal-url");
     form.onsubmit = async (e) => {
       e.preventDefault();
+      setSubmitting(form, true);
       const fd = new FormData(form);
       try {
         await setDoc(doc(db, "settings", "profil"), {
@@ -236,10 +260,12 @@ function openModal(col, id) {
           sejarah: String(fd.get("sejarah") || "").trim(),
           updatedAt: serverTimestamp()
         }, { merge: true });
-        modal.classList.add("hidden");
-        showToast("Profil Tersimpan", "Perubahan langsung tampil di web publik.");
+        closeCrudModal();
+        showToast("Berhasil Disimpan", "Profil sekolah sudah diperbarui.");
       } catch (err) {
         showToast("Gagal Simpan", `${err.code || ""} ${err.message}`, "error");
+      } finally {
+        setSubmitting(form, false);
       }
     };
   } else if (col === "rombel") {
@@ -256,6 +282,7 @@ function openModal(col, id) {
     `;
     form.onsubmit = async (e) => {
       e.preventDefault();
+      setSubmitting(form, true);
       const fd = new FormData(form);
       try {
         await setDoc(doc(db, "rombel", id), {
@@ -264,10 +291,12 @@ function openModal(col, id) {
           deskripsi: String(fd.get("deskripsi") || "").trim(),
           updatedAt: serverTimestamp()
         }, { merge: true });
-        modal.classList.add("hidden");
-        showToast("Rombel Tersimpan", "Perubahan langsung sinkron.");
+        closeCrudModal();
+        showToast("Berhasil Disimpan", "Data rombel sudah diperbarui.");
       } catch (err) {
         showToast("Gagal Simpan", `${err.code || ""} ${err.message}`, "error");
+      } finally {
+        setSubmitting(form, false);
       }
     };
   } else {
@@ -301,6 +330,7 @@ function openModal(col, id) {
     bindFileUpload("modal-file", "modal-url");
     form.onsubmit = async (e) => {
       e.preventDefault();
+      setSubmitting(form, true);
       const fd = new FormData(form);
       const titleVal = String(fd.get("titleField") || "").trim();
       const catVal = String(fd.get("catField") || "").trim();
@@ -341,20 +371,23 @@ function openModal(col, id) {
       try {
         if (id) {
           await updateDoc(doc(db, col, id), payload);
-          showToast("Berhasil Diperbarui", "Perubahan sudah tampil di web publik.");
+          closeCrudModal();
+          showToast("Berhasil Disimpan", "Perubahan sudah tampil di halaman publik.");
         } else {
           payload.createdAt = serverTimestamp();
           await addDoc(collection(db, col), payload);
-          showToast("Berhasil Dipublikasikan", "Data baru sudah tersimpan di Firestore.");
+          closeCrudModal();
+          showToast("Berhasil Disimpan", "Data baru sudah dipublikasikan.");
         }
-        modal.classList.add("hidden");
       } catch (err) {
         showToast("Gagal Simpan", `${err.code || ""} ${err.message}`, "error");
+      } finally {
+        setSubmitting(form, false);
       }
     };
   }
 
-  document.getElementById("modal-cancel")?.addEventListener("click", () => modal.classList.add("hidden"));
+  document.getElementById("modal-cancel")?.addEventListener("click", closeCrudModal);
   modal.classList.remove("hidden");
   refreshIcons();
 }
@@ -428,4 +461,4 @@ document.getElementById("login-form")?.addEventListener("submit", async (e) => {
 });
 
 document.getElementById("logout-btn")?.addEventListener("click", () => signOut(auth));
-document.getElementById("crud-modal-close")?.addEventListener("click", () => document.getElementById("crud-modal")?.classList.add("hidden"));
+document.getElementById("crud-modal-close")?.addEventListener("click", closeCrudModal);
