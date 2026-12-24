@@ -119,7 +119,7 @@ function renderBeranda() {
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center bg-white rounded-3xl p-6 sm:p-10 border border-slate-100 shadow-sm">
         <div class="lg:col-span-7 space-y-4">
           <span class="inline-block px-3 py-1 rounded-full bg-sky-50 text-sky-700 text-xs font-bold">
-            NPSN ${escapeHtml(p.npsn)} •${escapeHtml(p.akreditasi)}
+            NPSN ${escapeHtml(p.npsn)} • ${escapeHtml(p.akreditasi)}
           </span>
           <h1 class="text-3xl sm:text-4xl font-black text-slate-900 leading-tight">
             ${escapeHtml(p.namaSekolah)}
@@ -332,4 +332,266 @@ function renderInformasi() {
       </div>
       <div class="bg-white rounded-3xl p-6 border border-slate-100 shadow-sm space-y-4">
         <h2 class="text-xl font-black text-slate-900">Berita Kegiatan</h2>
-        ${state.berita.length ? state.berita.map((item) =>
+        ${state.berita.length ? state.berita.map((item) => {
+          const img = safeMediaUrl(item.fileUrl || item.mediaUrl || item.foto);
+          return `
+            <article class="p-4 rounded-2xl bg-slate-50 border border-slate-100 space-y-2">
+              ${img ? `<img src="${escapeHtml(img)}" alt="${escapeHtml(item.judul || "")}" class="w-full h-48 object-cover rounded-xl" />` : ""}
+              <div class="text-xs font-bold text-emerald-700">${escapeHtml(item.tanggal || "")}</div>
+              <h3 class="font-bold text-slate-800">${escapeHtml(item.judul || item.nama || "Berita")}</h3>
+              <p class="text-sm text-slate-600 whitespace-pre-line">${escapeHtml(item.isi || item.deskripsi || "")}</p>
+            </article>
+          `;
+        }).join("") : `<p class="text-sm text-slate-400">Belum ada berita.</p>`}
+      </div>
+    </section>
+  `;
+}
+
+function renderGaleri() {
+  const categories = ["Semua", ...new Set(state.galeri.map((g) => g.kategori).filter(Boolean))];
+  const filtered = state.galleryFilter === "Semua"
+    ? state.galeri
+    : state.galeri.filter((g) => g.kategori === state.galleryFilter);
+
+  return `
+    <section class="max-w-7xl mx-auto px-4 sm:px-6 py-10 space-y-6">
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <h1 class="text-2xl font-black text-slate-900">Galeri Foto &amp; Video</h1>
+        <div class="flex flex-wrap gap-2">
+          ${categories.map((cat) => `
+            <button type="button" data-gallery-filter="${escapeHtml(cat)}" class="px-3.5 py-1.5 rounded-full text-xs font-bold ${state.galleryFilter === cat ? "bg-sky-600 text-white" : "bg-white text-slate-700 border border-slate-200"}">
+              ${escapeHtml(cat)}
+            </button>
+          `).join("")}
+        </div>
+      </div>
+
+      ${filtered.length ? `
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          ${filtered.map((item) => {
+            const url = safeMediaUrl(item.mediaUrl || item.fileUrl || item.foto);
+            const type = item.mediaType || item.fileType || "image";
+            return `
+              <article class="bg-white rounded-2xl overflow-hidden border border-slate-100 shadow-sm">
+                ${type === "video" && url
+                  ? `<video src="${escapeHtml(url)}" controls class="w-full h-52 object-cover bg-black"></video>`
+                  : url && isImageLike(url, type)
+                    ? `<img src="${escapeHtml(url)}" alt="${escapeHtml(item.judul || "Galeri")}" class="w-full h-52 object-cover" />`
+                    : `<div class="w-full h-52 bg-slate-100 flex items-center justify-center text-xs text-slate-400">Lampiran / Tautan</div>`
+                }
+                <div class="p-4 space-y-1">
+                  <span class="text-[11px] font-bold text-sky-700">${escapeHtml(item.kategori || "Dokumentasi")}</span>
+                  <h2 class="font-bold text-slate-800">${escapeHtml(item.judul || "Kegiatan")}</h2>
+                  <p class="text-xs text-slate-600">${escapeHtml(item.isi || item.deskripsi || "")}</p>
+                </div>
+              </article>
+            `;
+          }).join("")}
+        </div>
+      ` : `<div class="bg-white rounded-3xl p-10 text-center text-sm text-slate-400 border border-slate-100">Belum ada dokumentasi pada kategori ini.</div>`}
+    </section>
+  `;
+}
+
+function renderKontak() {
+  const p = state.profil;
+  return `
+    <section class="max-w-4xl mx-auto px-4 sm:px-6 py-10">
+      <div class="bg-white rounded-3xl p-8 border border-slate-100 shadow-sm space-y-4">
+        <h1 class="text-2xl font-black text-slate-900">Kontak &amp; Lokasi</h1>
+        <p class="text-sm text-slate-600"><strong>Alamat:</strong> ${escapeHtml(p.alamat)}</p>
+        <p class="text-sm text-slate-600"><strong>Jam Operasional:</strong> ${escapeHtml(p.jamOperasional)}</p>
+        <p class="text-sm text-slate-600"><strong>NPSN:</strong> ${escapeHtml(p.npsn)} (${escapeHtml(p.akreditasi)})</p>
+      </div>
+    </section>
+  `;
+}
+
+function renderPage() {
+  const container = getAppContainer();
+  if (!container) return;
+
+  if (state.loading) {
+    renderLoadingView(container);
+    refreshIcons();
+    return;
+  }
+
+  let html = "";
+  switch (state.activePage) {
+    case "profil":
+      html = renderProfil();
+      break;
+    case "program":
+    case "fasilitas":
+      html = renderProgramFasilitas();
+      break;
+    case "informasi":
+    case "berita":
+    case "pengumuman":
+      html = renderInformasi();
+      break;
+    case "galeri":
+      html = renderGaleri();
+      break;
+    case "kontak":
+      html = renderKontak();
+      break;
+    default:
+      html = renderBeranda();
+      break;
+  }
+
+  container.innerHTML = html;
+
+  container.querySelectorAll("[data-nav]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.activePage = btn.dataset.nav;
+      renderPage();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+  });
+
+  container.querySelectorAll("[data-gallery-filter]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.galleryFilter = btn.dataset.galleryFilter;
+      renderPage();
+    });
+  });
+
+  refreshIcons();
+}
+
+function handleSnapshotError(colName, err) {
+  console.warn(`[Firestore] Listener ${colName}:`, err?.message || err);
+  state.loading = false;
+  scheduleRender();
+}
+
+function listenOrderedCollection(colName, stateKey) {
+  const colRef = collection(db, colName);
+  const orderedQuery = query(colRef, orderBy("createdAt", "desc"));
+
+  const applyRows = (rows) => {
+    rows.sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt));
+    state[stateKey] = rows;
+    state.loading = false;
+    scheduleRender();
+  };
+
+  const attachRaw = () => {
+    onSnapshot(
+      colRef,
+      (snap) => applyRows(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      (err) => handleSnapshotError(colName, err)
+    );
+  };
+
+  onSnapshot(
+    orderedQuery,
+    (snap) => applyRows(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+    (err) => {
+      if (err?.code === "failed-precondition") {
+        attachRaw();
+        return;
+      }
+      handleSnapshotError(colName, err);
+    }
+  );
+}
+
+function initNavigation() {
+  document.querySelectorAll("[data-page], nav a[href^='#']").forEach((el) => {
+    el.addEventListener("click", (e) => {
+      const target = el.dataset.page || (el.getAttribute("href") || "").replace("#", "");
+      if (!target) return;
+      e.preventDefault();
+      state.activePage = target;
+      renderPage();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+  });
+}
+
+function initRealtimeListeners() {
+  onSnapshot(
+    doc(db, "settings", "profil"),
+    (snap) => {
+      if (snap.exists()) {
+        state.profil = { ...DEFAULT_PROFIL, ...snap.data() };
+      }
+      state.loading = false;
+      scheduleRender();
+    },
+    (err) => handleSnapshotError("profil", err)
+  );
+
+  const applyGtk = (rows) => {
+    rows.sort((a, b) => (Number(a.urutan ?? 999) - Number(b.urutan ?? 999)));
+    state.gtk = rows;
+    state.loading = false;
+    scheduleRender();
+  };
+
+  onSnapshot(
+    query(collection(db, "gtk"), orderBy("urutan", "asc")),
+    (snap) => applyGtk(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+    () => {
+      onSnapshot(
+        collection(db, "gtk"),
+        (snap) => applyGtk(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+        (err) => handleSnapshotError("gtk", err)
+      );
+    }
+  );
+
+  onSnapshot(
+    collection(db, "rombel"),
+    (snap) => {
+      const merged = { ...DEFAULT_ROMBEL };
+      snap.forEach((d) => {
+        merged[d.id] = { ...(merged[d.id] || {}), ...d.data() };
+      });
+      state.rombel = merged;
+      state.loading = false;
+      scheduleRender();
+    },
+    (err) => handleSnapshotError("rombel", err)
+  );
+
+  onSnapshot(
+    collection(db, "fasilitas"),
+    (snap) => {
+      state.fasilitas = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      state.loading = false;
+      scheduleRender();
+    },
+    (err) => handleSnapshotError("fasilitas", err)
+  );
+
+  onSnapshot(
+    collection(db, "program"),
+    (snap) => {
+      state.program = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      state.loading = false;
+      scheduleRender();
+    },
+    (err) => handleSnapshotError("program", err)
+  );
+
+  listenOrderedCollection("pengumuman", "pengumuman");
+  listenOrderedCollection("berita", "berita");
+  listenOrderedCollection("galeri", "galeri");
+}
+
+renderPage();
+initNavigation();
+initRealtimeListeners();
+
+loadingFallbackTimer = setTimeout(() => {
+  if (state.loading) {
+    state.loading = false;
+    renderPage();
+  }
+}, 2500);
